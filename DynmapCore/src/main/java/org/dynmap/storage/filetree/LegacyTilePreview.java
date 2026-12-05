@@ -30,6 +30,15 @@ final class LegacyTilePreview {
             graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_BILINEAR);
             for(var source:sources(x,y,zoom,shift)) {
                 byte[] data=reader.apply(source);if(data==null)continue;
+                if(data.length>=12&&data[0]=='R'&&data[1]=='I'&&data[2]=='F'&&data[3]=='F'&&data[8]=='W'&&data[9]=='E'&&data[10]=='B'&&data[11]=='P') {
+                    var original=org.dynmap.utils.WebpCodec.decode(data,null);
+                    try {
+                        int width=original.getWidth(),height=original.getHeight();
+                        if(width!=height||width<128||width>1024)continue;
+                        graphics.drawImage(original,source.left,source.top,source.left+source.size,source.top+source.size,0,0,width,height,null);found=true;
+                    }finally{original.flush();}
+                    continue;
+                }
                 try(var input=ImageIO.createImageInputStream(new ByteArrayInputStream(data))) {
                     var readers=ImageIO.getImageReaders(input);if(!readers.hasNext())continue;
                     var decoder=readers.next();

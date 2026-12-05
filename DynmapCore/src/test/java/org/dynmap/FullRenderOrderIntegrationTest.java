@@ -49,6 +49,12 @@ class FullRenderOrderIntegrationTest {
             var restore=type.getDeclaredConstructor(MapManager.class,ConfigurationNode.class);restore.setAccessible(true);
             var save=type.getDeclaredMethod("saveState");save.setAccessible(true);
             Object job=create.newInstance(manager,world,new DynmapLocation("world",0,64,0),mock(DynmapCommandSender.class),null,false,false);active.put("world",job);
+            manager.setPauseFullRadiusRenders(true);
+            ((Runnable)job).run();
+            verify(server, never()).getRenderCheckSnapshot(world);
+            verify(server, never()).createMapChunkCache(any(), anyList(), anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean());
+            assertTrue(active.containsKey("world"));
+            manager.setPauseFullRadiusRenders(false);
             for(int step=0;step<100&&!active.isEmpty();step++) {
                 ((Runnable)job).run();
                 // Let an asynchronously requested server snapshot reach its consumer.

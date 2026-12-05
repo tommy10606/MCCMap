@@ -30,6 +30,8 @@ public class HDMap extends MapType {
     private int legacyPngScaleShift = -1;
     private java.util.List<TilePreviewSource> previewSources;
 
+    private List<TilePreviewSource> boundPreviewSources;
+    private String boundPreviewLayout;
     private HDPerspective perspective;
     private HDShader shader;
     private HDLighting lighting;
@@ -303,7 +305,32 @@ public class HDMap extends MapType {
         if(rasterPrefix == null) rasterPrefix = TileLayout.namespace(prefix,perspective,tilescale,boostzoom,imgformat);
         return rasterPrefix;
     }
-    @Override public java.util.List<TilePreviewSource> getTilePreviewSources() {return previewSources==null ? super.getTilePreviewSources() : previewSources;}
+    /** Bind a known unversioned PNG grid after the world and active layout are resolved. */
+    public void bindLegacyPngPerspective(String sourceName) {
+        boundPreviewSources = null;
+        if (sourceName == null || isReadOnly() || tilescale != 0 || !versionedTiles
+                || imgformat.getEncoding() != ImageEncoding.PNG) return;
+        HDPerspective source = MapManager.mapman.hdmapman.perspectives.get(sourceName);
+        int shift = TileLayout.signedCompatibleShift(source, perspective);
+        List<TilePreviewSource> sources = new ArrayList<>(getTilePreviewSources());
+        sources.removeIf(s -> s.prefix().equals(prefix) && s.encoding() == ImageEncoding.PNG);
+        if (shift >= -4 && shift <= 4) {
+            // Native data and newer, versioned previews take precedence over this source.
+            int afterJpeg = 0;
+            while (afterJpeg < sources.size() && sources.get(afterJpeg).prefix().equals(prefix))
+                afterJpeg++;
+            sources.add(afterJpeg, new TilePreviewSource(prefix, shift, ImageEncoding.PNG));
+        } else {
+            Log.warning("Ignoring legacy PNG terrain for map '" + name + "': incompatible source perspective '" + sourceName + "'");
+        }
+        boundPreviewLayout = getPrefix();
+        boundPreviewSources = List.copyOf(sources);
+    }
+
+    @Override public List<TilePreviewSource> getTilePreviewSources() {
+        if (boundPreviewSources != null && getPrefix().equals(boundPreviewLayout)) return boundPreviewSources;
+        return previewSources == null ? super.getTilePreviewSources() : previewSources;
+    }
     @Override public String getLegacyTilePrefix() { return legacyScaleShift >= 0 || legacyPngScaleShift >= 0 ? prefix : null; }
     @Override public int getLegacyTileScaleShift() {return legacyScaleShift;}
     @Override public int getLegacyTileScaleShift(ImageEncoding encoding) {return encoding == ImageEncoding.PNG ? legacyPngScaleShift : legacyScaleShift;}

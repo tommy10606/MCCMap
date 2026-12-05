@@ -4,8 +4,16 @@ import java.util.*;
 final class PublicMapSettings {
     static boolean migrate(ConfigurationNode config) {
         boolean changed=StaleTileRefreshSettings.migrate(config);
-        if(!config.containsKey("background-task-log-interval-minutes")){config.put("background-task-log-interval-minutes",30);changed=true;}
-        if(!config.containsKey("render-progress-log-interval-seconds")){config.put("render-progress-log-interval-seconds",60);changed=true;}
+        for(String obsolete:List.of("cwebpPath","dwebpPath"))if(config.containsKey(obsolete)){config.entries.remove(obsolete);changed=true;}
+        if(!config.containsKey("tile-storage-format")){config.put("tile-storage-format","webp-lossless");changed=true;}
+        changed|=defaults(config,"storage-maintenance",Map.of("enabled",true,"convert-to-webp",true,"cleanup-caves",true,"startup-delay-seconds",60,"players-online-duty-percent",5,"no-players-duty-percent",25,"scan-interval-hours",24));
+        if(!config.containsKey("background-task-log-interval-minutes")){config.put("background-task-log-interval-minutes", BackgroundTaskLog.DEFAULT_MINUTES);changed=true;}
+        if (!config.containsKey("render-progress-settings-version")) {
+            if (config.getInteger("render-progress-log-interval-seconds", 60) == 60)
+                config.put("render-progress-log-interval-seconds", RenderProgressLog.DEFAULT_SECONDS);
+            config.put("render-progress-settings-version", 2);
+            changed = true;
+        }
         changed|=defaults(config,"legacy-tile-cleanup",Map.of("enabled",true,"startup-delay-seconds",60,"checks-per-batch",64));
         changed|=defaults(config,"https",Map.of("enabled",false,"domain","","public-port",0,"redirect-http",true));
         var https=config.getNode("https");

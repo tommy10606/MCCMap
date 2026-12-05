@@ -12,6 +12,7 @@ eclipse {
 
 dependencies {
     implementation project(':DynmapCoreAPI')
+    implementation 'com.github.usefulness:webp-imageio:0.11.0'
     implementation 'org.eclipse.jetty.toolchain:jetty-servlet-api:4.0.9'
     implementation 'org.eclipse.jetty:jetty-server:12.1.14'
     implementation 'org.eclipse.jetty.ee8:jetty-ee8-nested:12.1.14'
@@ -68,6 +69,9 @@ shadowJar {
     exclude 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA'
     dependencies {
         include(dependency('com.googlecode.json-simple:json-simple:'))
+        include(dependency('com.github.usefulness:webp-imageio:'))
+        include(dependency('org.jetbrains.kotlin:kotlin-stdlib:'))
+        include(dependency('org.jetbrains:annotations:'))
         include(dependency('org.yaml:snakeyaml:'))
         include(dependency('com.googlecode.owasp-java-html-sanitizer:owasp-java-html-sanitizer:'))
         include(dependency('org.eclipse.jetty.toolchain:jetty-servlet-api:'))
@@ -79,6 +83,8 @@ shadowJar {
         include(dependency('org.bitbucket.b_c:jose4j:'))
         include(dependency('org.bouncycastle:.*:.*'))
     }
+    exclude 'META-INF/services/javax.imageio.spi.ImageReaderSpi', 'META-INF/services/javax.imageio.spi.ImageWriterSpi'
+    relocate('kotlin', 'org.mccmap.internal.kotlin')
     relocate('org.shredzone.acme4j', 'org.mccmap.internal.acme4j')
     relocate('org.jose4j', 'org.mccmap.internal.jose4j')
     relocate('org.bouncycastle', 'org.mccmap.internal.bouncycastle')

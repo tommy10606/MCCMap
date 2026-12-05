@@ -6,7 +6,7 @@ This fork is maintained separately and is not endorsed or supported by the Dynma
 
 ## Target
 
-- Paper **26.3 build 263**, API `26.3.build.263-stable`.
+- Paper **26.3 build 273**, API `26.3.build.273-stable`.
 - Java **25**.
 - One Paper adapter using Mojang-mapped server internals. Older versions, standalone
   Spigot/CraftBukkit, Forge, Fabric, and Folia are outside this fork's support scope.
@@ -52,7 +52,7 @@ staging tests and certificate backup instructions.
 ## Dependencies
 
 See `DEPENDENCIES.md` for the dependency audit, compatibility pins and runtime
-ownership. The current version is 1.0.2; changing the JAR refreshes
+ownership. The current version is 1.0.3; changing the JAR refreshes
 bundled assets through a build fingerprint without a version bump.
 
 ## Build
@@ -69,7 +69,7 @@ Windows:
 gradlew.bat :paper:shadowJar :paper:test :DynmapCore:test
 ```
 
-The installable file is `target/MCCMap-1.0.2-paper.jar`. Other module JARs are build
+The installable file is `target/MCCMap-1.0.3-paper.jar`. Other module JARs are build
 components, not standalone plugins. Gradle downloads the matching Paper development
 bundle; do not bundle or redistribute a Minecraft server JAR with this source.
 
@@ -150,7 +150,8 @@ once at startup in the background. Status and download links appear only in the
 console. There are no periodic checks, player notifications, update commands or
 automatic downloads/installations. Set `update-checker.enabled: false` to disable;
 `update-checker.include-prereleases` defaults to false. Drafts are always ignored.
-Use version tags such as `v1.0.2` on published releases; a tag alone is insufficient.
+If the installed version is newer, the startup message shows the development version and the latest published version on GitHub.
+Use version tags such as `v1.0.3` on published releases; a tag alone is insufficient.
 No published release means the update status is unknown, not a claim of being current.
 
 ## Full-render speed with players online
@@ -211,12 +212,11 @@ before this ordering upgrade safely restart the coverage scan; rendered images
 remain intact. Natural rendering, radius/update renders and explicit
 `/mccmap fullrender resume ...` retain their previous behavior.
 
-## Render completion estimates
+## Render progress
 
 Use `/mccmap progress [world]` for a concise, colored status, or `/mccmap stats`
 for progress alongside the other statistics. Both use the operator-only
-`mccmap.stats` permission. Regular render updates also include the estimate and
-still respect `/mccmap quiet` and `progressloginterval`.
+`mccmap.stats` permission. Periodic render updates respect `/mccmap quiet` and `progressloginterval`.
 
 Full/radius renders first count generated region headers and project those chunks
 into base tiles, in bounded batches off the server thread. This does not generate
@@ -225,14 +225,8 @@ apply to the **current map/render group**, not all worlds or subsequent zoom
 repairs, and are labeled approximate: disconnected terrain, visibility limits,
 empty tiles and terrain changes can affect the final count. They stay below
 100% until that render actually finishes. Unbounded update renders, whose stopping
-point depends on changed tiles, show counts with percentage/ETA unavailable.
-
-ETA uses recent elapsed throughput, including pacing and parallelism. It needs at
-least five seconds of samples, resets after restart, pauses or a player-presence
-speed change, and shows the pause reason rather than a running countdown while
-held. ETA assumes the current speed and does not predict future TPS pauses or
-player joins. Background stale refresh and live update queues are continuous
-services with no finite overall completion percentage.
+point depends on changed tiles, show only a processed count. Paused jobs show
+their pause reason in status.
 
 ## Natural background rendering
 
@@ -406,9 +400,15 @@ Zero percent disables the percentage reserve, while failure detection remains on
 
 `auto-enable-new-worlds: false` keeps newly discovered, unlisted worlds unpublished
 until explicitly enabled. The default is true. Explicit enable/disable choices
-persist even for previously unconfigured worlds. Manual pauses and player limits
-are independent; `/mccmap pause none` removes manual pauses while keeping player,
-TPS, storage and disk safeguards in effect.
+persist even for previously unconfigured worlds.
+
+Use `/mccmap pause` to pause full, update and zoom-out rendering after in-flight work finishes.
+Use `/mccmap pause status` to inspect the state and `/mccmap resume` to clear the manual pause.
+The existing `pause all`, `pause full`, `pause update` and `pause none` forms remain available.
+Player limits, TPS and storage checks still apply after resume.
+
+Append `?` to a subcommand for argument help, for example `/mccmap purgemap world ?`.
+Use `/mccmapconfig ?` to list its subcommands. The same syntax works for markers and exports.
 
 ## Skin and marker reliability
 
@@ -603,6 +603,20 @@ same grid, 1 means half the current source resolution, 2 means one quarter; -1
 disables PNG recovery). Set it only when the source grid is known. Camera changes
 and unknown perspective layouts are not preview compatible.
 
+If a legacy PNG folder has a confirmed source perspective, bind it in
+`configuration.txt` by world and map. For example, for a world named `world`
+whose old Flat tiles were rendered at 16 pixels per block:
+
+```yaml
+legacy-png-perspectives:
+  world:
+    flat: iso_S_90_hires
+```
+
+After restart, both display and legacy cleanup use the named perspective to map
+the old PNGs (including PNGs converted to WebP) into the current grid. This
+overrides stale scale hints for that source while preserving the other sources.
+
 Previews are web-only: renderers read only stored native pixels, so recovery
 imagery can never be baked into newly generated zoom overviews. A one-time,
 checkpointed repair rebuilds affected native overviews from native children,
@@ -639,7 +653,7 @@ The website reads the selected world's default clock through Paper's World Clock
 API. Its digital clock respects the clock's paused state and rate between server
 updates; worlds without a clock hide the time display. The website retains its
 24,000-tick dial; arbitrary custom timeline day lengths are not interpreted.
-Clock reads never change server time, pause state or rate. Render ETA, stale-tile
+Clock reads never change server time, pause state or rate. Stale-tile
 age and checkpoint schedules use elapsed/real time independently of world clocks.
 
 ## Render progress and legacy tile cleanup
@@ -647,10 +661,20 @@ age and checkpoint schedules use elapsed/real time independently of world clocks
 `/mccmap status [world]` is an alias for `/mccmap progress [world]`. A manual
 full render first fills missing tiles across its selected maps, then refreshes
 pre-existing tiles; a single map/pass completion is not completion of the whole
-job. Periodic manual progress messages are limited to once per minute by default.
-Set `render-progress-log-interval-seconds: 0` to disable periodic messages, or
+job. Periodic manual progress messages are limited to once per job every five minutes by default.
+The periodic line shows the world, map, phase and percentage with a literal
+`[MCCMap]` prefix for console relays. The former 60-second setting migrates to 300
+once. Set `render-progress-log-interval-seconds: 0` to disable periodic messages, or
 use `/mccmap quiet` for the current jobs. Start, phase and completion notices
 remain visible, and queries always return current progress.
+
+Full-render missing-pass progress measures **coverage checked**, not images still
+needed. The inventory conservatively projects generated chunks across their full
+height so tall builds, caves and angled maps remain covered. It reports potential
+tile positions, existing native tiles deferred to the refresh pass, missing
+candidates processed, render calls, and candidates with no available chunk data.
+An empty candidate is not proof that an image was written. The detailed counters are available on demand. Existing
+checkpoints retain their queues and progress when upgraded from 1.0.2.
 
 Legacy cleanup starts after 60 seconds and processes small batches off the server
 thread, including while a manual render or storage pause is active. It respects
@@ -672,11 +696,67 @@ usage and free-space displays refresh according to their existing scan schedules
 Set `legacy-tile-cleanup.enabled: false` to disable cleanup, or adjust
 `checks-per-batch` (default 64, every 250 ms, bounded to about 25 ms of work per batch).
 
-Routine background-task console output is combined into **one line every 30 minutes**
-by default, covering natural rendering, stale refresh, missing-tile repairs and
-legacy cleanup. The first summary waits a full interval after startup; separate
+Routine background-task console output is combined into **one line every 60 minutes**
+by default. It lists tasks with work or says `idle`. Use `/mccmap stats` for counters and pause reasons. The first summary waits a full interval after startup; separate
 workers do not each get a logging allowance. Set
 `background-task-log-interval-minutes: 0` to disable the heartbeat, or change its
 interval. Stats/status queries do not affect the timer. Warnings/errors remain
 immediate, and manual-render progress uses its separate interval. `verbose: true`
 explicitly enables additional troubleshooting diagnostics.
+
+## Map views and image storage
+
+MCCMap ships flat and surface views without cave maps. Existing world cave entries
+are removed when their configuration is loaded, including custom-named maps using
+stock cave shaders. Surviving map perspectives, resolution, image format and tile
+prefixes are preserved. Compatible full-render checkpoints retain their flat and
+surface progress; a cave-only job is retired. Known retired cave tile folders are cleaned automatically in bounded background
+batches. Active and preview layouts are protected, and unknown files are retained.
+
+Terrain tiles use **lossless WebP** for both new renders and background conversion
+of existing PNG/JPEG images. `tile-storage-format: webp-lossless` controls stored
+encoding independently of the existing map geometry and render-input settings;
+`/mccmapconfig maplist` shows this storage format. Legacy URLs and raster prefixes
+remain stable, so changing storage does not reset render queues or misalign tiles.
+Stored filenames end in `.png.webp` or `.jpg.webp`: the source suffix keeps older
+PNG/JPEG grids distinct when they coexist in one preview folder. Both contain WebP
+bytes and are served as `image/webp`. Native WebP layouts keep their `.webp` names.
+Player portraits and marker assets are not terrain tiles and are left alone.
+
+The codec and its platform binaries are included in the plugin JAR. No separate
+`cwebp`/`dwebp` package or startup download is needed. The finished JAR is tested
+on Linux x64; packaged binaries also include Linux ARM, macOS and Windows variants,
+which have not all been runtime-tested here. Unsupported platforms or native-loader
+restrictions retain original files and report codec availability in stats. Java 25
+may emit a native-access warning; `--enable-native-access=ALL-UNNAMED` can suppress
+that JVM warning when allowed by the administrator's Java policy.
+
+Storage maintenance starts after 60 seconds, uses one low-priority worker, and
+checkpoints its position and counters. Its default measured-work duty target is
+25% with no players and 5% with players; it respects manual render pauses and low
+TPS with players online. It includes native maps, zoom-out images and known preview
+sources, including read-only views. It processes retired cave files before image
+conversion, preserves active/preview layouts, and deletes empty recognized tile
+buckets, retired cave directories, unused known hash caches and generated temporary
+files older than 24 hours. Unknown files, arbitrary folders, user assets and disabled
+worlds are retained. A completed maintenance pass repeats after 24 hours.
+
+Each converted image is decoded and compared pixel-for-pixel, including transparency.
+The replacement is atomically installed and read back before the original is removed;
+source bytes and timestamps are rechecked so a concurrent fresh render wins. Original
+age and pixel coordinates are preserved. Scanners, zoom rendering and missing-tile
+checks accept both formats while migration proceeds. New terrain renders use the
+same lossless WebP storage immediately. A conversion failure retains the source and
+is reported through counters; storage caps and disk-reserve checks still apply.
+
+`/mccmap stats` reports converted tiles, removed files, empty folders, net reclaimed
+file bytes, errors and current maintenance activity. Progress is included in the
+existing combined background console summary, rather than logged per tile. Lossless
+WebP is not guaranteed to make every image smaller, especially a previously lossy
+JPEG; the net counter can be negative. Actual allocated disk savings can differ
+from file lengths because of filesystem blocks. Resolution is never reduced.
+
+Settings under `storage-maintenance` include `enabled`, `convert-to-webp`,
+`cleanup-caves`, `startup-delay-seconds`, `no-players-duty-percent`,
+`players-online-duty-percent`, and `scan-interval-hours`. `enabled: false` pauses
+background maintenance without disabling reads of already converted tiles.

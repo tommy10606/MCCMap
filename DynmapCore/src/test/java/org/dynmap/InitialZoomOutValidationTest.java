@@ -18,6 +18,8 @@ class InitialZoomOutValidationTest {
     private MapManager previous;
     @BeforeEach void setup() throws Exception {
         previous = MapManager.mapman; MapManager.mapman = mock(MapManager.class);
+        doCallRealMethod().when(MapManager.mapman).zoomOutPaused();
+        doCallRealMethod().when(MapManager.mapman).setPauseZoomOut(anyBoolean());
         DynmapWorld.doInitialScan(true);
         DynmapCore core = new DynmapCore(); core.configuration = new ConfigurationNode(); core.setDataFolder(root.toFile());
         var tiles = DynmapCore.class.getDeclaredField("tilesDirectory"); tiles.setAccessible(true); tiles.set(core, Files.createDirectories(root.resolve("tiles")).toFile());
@@ -38,6 +40,17 @@ class InitialZoomOutValidationTest {
         for (int y=0;y<8;y++) for(int x=0;x<8;x++) image.setRGB(x,y,color);
         assertTrue(tile.write(1, image, date));
     }
+    @Test void manualPauseLeavesZoomWorkForResume() throws Exception {
+        write(tile(0,0,0), 0xFFFF0000, 2000);
+        resetQueues();
+        MapManager.mapman.setPauseZoomOut(true);
+        world.freshenZoomOutFiles();
+        assertFalse(tile(0,0,1).exists());
+        MapManager.mapman.setPauseZoomOut(false);
+        world.freshenZoomOutFiles();
+        assertTrue(tile(0,0,1).exists());
+    }
+
     @Test void lostQueuesRebuildMissingZoomLevelsFromExistingBaseTiles() throws Exception {
         write(tile(0,0,0), 0xFFFF0000, 2000); resetQueues();
         assertFalse(tile(0,0,1).exists());

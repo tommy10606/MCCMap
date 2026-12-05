@@ -83,4 +83,7 @@ public final class ProgressCheckpoint {
     public static long intervalMillis(ConfigurationNode config){return Math.max(5,Math.min(3600,config.getInteger("progress-checkpoints/interval-seconds",60)))*1000L;}
     public static boolean enabled(ConfigurationNode config){return config.getBoolean("progress-checkpoints/enabled",true);}
     public static String layout(DynmapWorld world){return world.maps.stream().map(m->m.getName()+":"+m.getPrefix()).sorted().toList().toString()+":"+world.minY+":"+world.worldheight;}
+    public static boolean compatibleLayout(DynmapWorld world, String saved) {
+        return layout(world).equals(saved) || CaveMapSettings.compatibleLayout(saved, world, world.retiredCaveMapNames);
+    }
 }

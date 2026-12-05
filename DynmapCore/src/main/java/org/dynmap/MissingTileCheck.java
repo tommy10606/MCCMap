@@ -17,6 +17,7 @@ public final class MissingTileCheck implements AutoCloseable {
     void restore(){if(!ProgressCheckpoint.enabled(core.configuration))return;for(var w:manager.getWorlds())restoreWorld(w);}
     void restoreWorld(DynmapWorld w){if(closed||!ProgressCheckpoint.enabled(core.configuration))return;for(var m:w.maps)if(m instanceof HDMap map)try{var store=new ProgressCheckpoint(core,key(w,map));var saved=store.read();if(saved!=null)start(w,map,saved);}catch(IOException failure){Log.warning("Missing-tile checkpoint unavailable; normal rendering remains enabled");}}
     private static String key(DynmapWorld world,HDMap map){return "missing:"+world.getName()+":"+map.getName();}
+    boolean hasWork() { return !pending.isEmpty(); }
     public List<String> describe(){return List.of("Missing tile check: "+state,"  Examined: "+examined+"; repair jobs queued: "+queued+"; zoom repairs: "+zoomQueued);}
     void afterFullRender(DynmapWorld world,List<HDMap> maps){for(var map:maps)start(world,map,null);}
     private void start(DynmapWorld world,HDMap map,ConfigurationNode restored){

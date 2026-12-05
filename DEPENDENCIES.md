@@ -1,13 +1,13 @@
-# MCCMap dependencies — November 27, 2026
+# MCCMap dependencies — November 30, 2026
 
-MCCMap version **1.0.2**. Map storage is local-file-only. SQL/S3
+MCCMap version **1.0.3**. Map storage is local-file-only. SQL/S3
 implementations and PostgreSQL, AWS SDK, EventStream and Reactive Streams runtime
 libraries have been removed. No JDBC drivers or remote-storage clients are bundled.
 
 | Component | Version / ownership |
 | --- | --- |
 | Java | 25 |
-| Paper API / internals | 26.3 build 263; provided by Paper |
+| Paper API / internals | 26.3 build 273; provided by Paper |
 | Gradle | 9.9.0; wrapper distribution checksum pinned |
 | Shadow | 9.6.1 |
 | paperweight | 2.0.0-beta.24 |
@@ -16,6 +16,8 @@ libraries have been removed. No JDBC drivers or remote-storage clients are bundl
 | acme4j client | 5.1.0; automatic Let's Encrypt HTTP-01 |
 | jose4j | 0.9.7; ACME signed requests |
 | Bouncy Castle provider / PKIX / util | 1.87; certificate signing requests |
+| WebP ImageIO / libwebp | 0.11.0 / 1.6.0; bundled native encoder/decoder |
+| Kotlin standard library | 2.4.0; relocated codec runtime |
 | SnakeYAML | 2.7 |
 | OWASP Java HTML Sanitizer | 20261103.2 |
 | JSON-simple | 1.1.1 |
@@ -35,6 +37,12 @@ Primary sources: https://repo.maven.apache.org/maven2/,
 https://jetty.org/security.html, https://github.com/OWASP/java-html-sanitizer/security,
 https://osv.dev/, https://docs.papermc.io/.
 
-Paper preflight (November 27, 2026): the official v3 downloads service lists 26.3
-build 263 as the newest stable build. API and development bundle pins advance
-from 253 to 263; older alternate download channels were not selected.
+On December 4, 2026, the official Paper downloads page listed 26.3 build 273.
+The Paper API and development bundle both target that build.
+https://papermc.io/downloads/paper
+
+WebP codec source: https://github.com/usefulness/webp-imageio/tree/v0.11.0 .
+The pinned libwebp source is 4fa21912338357f89e4fd51cf2368325b59e9bd9.
+OSV lookups for the codec, Kotlin runtime and libwebp returned no matching
+advisories during this update. Native binaries are bundled; no runtime download
+or external cwebp/dwebp installation is required. See WEBP-LICENSE.txt.

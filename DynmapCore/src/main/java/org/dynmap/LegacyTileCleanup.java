@@ -46,21 +46,22 @@ final class LegacyTileCleanup implements AutoCloseable {
     synchronized void tick() {
         if(closed||!enabled)return;
         try {
-            if(System.currentTimeMillis()<nextRun){state="waiting for next pass";return;}
-            String pause=manager.legacyCleanupPauseReason();if(pause!=null){state="paused: "+pause;return;}
+            if(System.currentTimeMillis()<nextRun){passActive=false;state="waiting for next pass";return;}
+            String pause=manager.legacyCleanupPauseReason();if(pause!=null){passActive=false;state="paused: "+pause;return;}
             var scopes=scopes();String current=scopes.stream().map(Scope::key).reduce("",(a,b)->a+"\n"+b);
             if(!current.equals(layout)){accumulate();layout=current;scope=0;}
             if(scope>=scopes.size()) {
-                scope=0;nextRun=System.currentTimeMillis()+TimeUnit.HOURS.toMillis(24);state="idle; pass complete";save();
+                scope=0;nextRun=System.currentTimeMillis()+TimeUnit.HOURS.toMillis(24);passActive=false;state="idle; pass complete";save();
                 var usage=core.getStorageUsage();if(usage!=null)usage.requestScan();return;
             }
+            passActive=true;
             var selected=scopes.get(scope);state=selected.world.getName()+":"+selected.map.getName()+" ("+(scope+1)+"/"+scopes.size()+")";
             if(selected.storage.cleanupLegacyStep(selected.world,selected.map,cursor,budget)) {
                 accumulate();scope++;
             }
             if(System.currentTimeMillis()>=nextSave)save();
         }catch(java.io.InterruptedIOException stopped){Thread.currentThread().interrupt();}
-        catch(IOException|RuntimeException failure){if(!closed){state="stopped after error; see console";closed=true;Log.warning("Legacy tile cleanup stopped safely; normal rendering remains enabled",failure);worker.shutdown();}}
+        catch(IOException|RuntimeException failure){if(!closed){passActive=false;state="stopped after error; see console";closed=true;Log.warning("Legacy tile cleanup stopped safely; normal rendering remains enabled",failure);worker.shutdown();}}
     }
     private void accumulate(){examined+=cursor.examined;deleted+=cursor.deleted;bytes+=cursor.bytes;retained+=cursor.retained;cursor=new LegacyCleanupCursor();}
     private void save() {
@@ -71,6 +72,8 @@ final class LegacyTileCleanup implements AutoCloseable {
             nextSave=System.currentTimeMillis()+checkpoint.intervalMillis();
         }catch(IOException failure){nextSave=System.currentTimeMillis()+60000;Log.warning("Could not save legacy tile cleanup progress; next boot will safely replay recent work");}
     }
+    private volatile boolean passActive;
+    boolean hasWork() { return passActive; }
     synchronized String describe(){return "Legacy tile cleanup: "+state+"; checked="+(examined+cursor.examined)+", removed="+(deleted+cursor.deleted)
         +", reclaimed="+StorageUsageMonitor.bytes(bytes+cursor.bytes)+", retained candidates="+(retained+cursor.retained);}
     @Override public void close(){closed=true;worker.shutdownNow();try{worker.awaitTermination(5,TimeUnit.SECONDS);}catch(InterruptedException interrupted){Thread.currentThread().interrupt();}synchronized(this){save();}}

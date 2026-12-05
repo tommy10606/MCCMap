@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.0.3
+
+- Show both versions once at startup when the installed MCCMap version is ahead of GitHub Releases.
+
+- Log a short hourly background summary with task names. Detailed counters are available in stats.
+
+- Pause full, update and zoom-out rendering with `/mccmap pause`, inspect it with
+  `/mccmap pause status`, and continue with `/mccmap resume`.
+- Show command usage for missing arguments and a trailing question mark.
+
+- Send a short, tagged render update every five minutes by default. Keep detailed
+  counts in status and stats and remove render time estimates.
+
+- Allow a world’s unversioned PNG tiles to be bound to their original perspective
+  for preview and cleanup, correcting duplicated terrain after a resolution change.
+
+- Bundle the WebP codec; store new terrain tiles and convert existing native/preview
+  PNG/JPEG tiles to lossless WebP without changing geometry, resolution or age.
+  Verify exact pixels and durable output before deleting source files.
+- Add restartable low-duty storage maintenance, retired cave/unused hash cleanup,
+  safe empty-folder and abandoned-temp cleanup, and net savings/error stats.
+- Advance the Paper API/development bundle pin to 26.3 build 273 after checking
+  the latest stable release.
+
+- Remove cave views from bundled templates and existing world configurations while
+  preserving surviving map resolutions, prefixes and compatible render checkpoints.
+  Known retired cave images and empty tile folders are removed by bounded background cleanup.
+
+- Report full-render coverage candidates, existing tiles deferred, missing candidates
+  processed, render calls and empty candidates separately. Preserve coverage across
+  all supported heights and retain existing render checkpoints.
+- Keep periodic progress visible during classification-only and empty-candidate
+  work at the existing configured log interval.
+
 ## 1.0.2
 
 - Combine routine background-task status into one console line every 30 minutes,

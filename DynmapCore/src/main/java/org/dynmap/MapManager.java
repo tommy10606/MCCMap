@@ -65,7 +65,7 @@ public class MapManager {
     private volatile int fullRenderPlayers = 1;
     private int fullRenderOnlineWorkers = 1;
     private int progressinterval = 100;
-    private long progressLogIntervalNanos=java.util.concurrent.TimeUnit.SECONDS.toNanos(60);
+    private long progressLogIntervalNanos=java.util.concurrent.TimeUnit.SECONDS.toNanos(RenderProgressLog.DEFAULT_SECONDS);
     private int tileupdatedelay = 30;
     private int savependingperiod = 15 * 60; // every 15 minutes, by default
     private int defaulttilescale = 0;
@@ -80,7 +80,7 @@ public class MapManager {
     private boolean usenormalpriority = false;
     private HashMap<String, String> blockalias = new HashMap<String, String>();
 
-    private boolean pausefullrenders = false;
+    private volatile boolean pausefullrenders = false;
 
     // TPS based render pauses
     private double tpslimit_updaterenders = 15.0;
@@ -88,6 +88,7 @@ public class MapManager {
     private double tpslimit_zoomout = 15.0;
     private volatile boolean tpspauseupdaterenders = false;
     private volatile boolean tpspausefullrenders = false;
+    private volatile boolean pauseZoomOut;
     private volatile boolean tpspausezoomout = false;
     private final TpsRenderGate updateTpsGate = new TpsRenderGate(), fullTpsGate = new TpsRenderGate(), zoomTpsGate = new TpsRenderGate();
     private volatile long tpsBypassUntil;
@@ -330,7 +331,7 @@ public class MapManager {
         private RenderInventory inventory = new RenderInventory();
         private FullRenderOrder fullOrder = new FullRenderOrder();
         private long startedAtMillis=System.currentTimeMillis();
-        private final RenderProgress progress = new RenderProgress();
+        
         private final RenderProgressLog progressLog=new RenderProgressLog();
         private volatile MissingTileCheck.Snapshot inventorySnapshot;
         private volatile boolean inventoryRequested;
@@ -399,11 +400,14 @@ public class MapManager {
             var existing=n.getNode("resume-existing");if(existing!=null)for(String key:existing.keySet()){var flags=new TileFlags();flags.load(existing.getStrings(key,List.of()));storedTileIds.put(key,flags);}
             lastSafeCheckpoint=new HashMap<>(n.entries);
             map_index = n.getInteger("mapindex", -1);
+            boolean retiredActiveMap = false;
             if(map_index >= 0) {
                 String m = n.getString("map","");
-                map = world.maps.get(map_index);
-                if((map == null) || (map.getName().equals(m) == false)) {
-                    throw new Exception();
+                map_index = -1;
+                for (int i=0;i<world.maps.size();i++) if(world.maps.get(i).getName().equals(m)) {map_index=i;map=world.maps.get(i);break;}
+                if (map_index < 0) {
+                    if (world.retiredCaveMapNames.contains(m) || m.equals("cave")) retiredActiveMap=true;
+                    else throw new Exception("Saved render map is unavailable");
                 }
             }
             else {
@@ -446,7 +450,8 @@ public class MapManager {
                         }
                     }
                 }
-                if(sl.size() > renderedmaps.size()) {   /* Missed one or more? */
+                if(sl.stream().anyMatch(name -> renderedmaps.stream().noneMatch(mt -> mt.getName().equals(name))
+                    && !world.retiredCaveMapNames.contains(name) && !name.equals("cave"))) {
                     throw new Exception();
                 }
             }
@@ -458,8 +463,14 @@ public class MapManager {
             czmax = n.getInteger("czmax", 0);
             rendertype = n.getString("rendertype", "");
             mapname = n.getString("mapname", null);
+            if (mapname != null && (world.retiredCaveMapNames.contains(mapname) || mapname.equals("cave")))
+                throw new Exception("Cave-only render retired");
             player = n.getString("player", "");
             updaterender = rendertype.equals(RENDERTYPE_UPDATERENDER);
+            if (retiredActiveMap) {
+                renderQueue.clear(); found.clear(); rendered.clear(); inventory=new RenderInventory();
+                rendercnt=0; timeaccum=0;
+            }
             if(rendertype.equals(RENDERTYPE_FULLRENDER) && !resume && n.getNode("full-render-order")==null) {
                 inventory=new RenderInventory();renderQueue.clear();found.clear();rendered.clear();
                 renderedmaps.clear();map_index=-1;map=null;rendercnt=0;timeaccum=0;
@@ -575,7 +586,22 @@ public class MapManager {
         private boolean orderedFull() {return !natural && !resume && RENDERTYPE_FULLRENDER.equals(rendertype);}
         private boolean orderedMap() {return orderedFull() && map instanceof org.dynmap.hdmap.HDMap && !map.isReadOnly();}
         private String renderLabel() {return rendertype+(orderedMap() ? fullOrder.refresh()?" existing-tile pass":" missing-tile pass" : "");}
-        private long progressCompleted() {return rendercnt+(orderedMap()&&!fullOrder.refresh()?fullOrder.deferredCount(map.getName()):0);}
+        private FullRenderProgress.Counts missingProgress() { synchronized(lock) {
+            return FullRenderProgress.missing(inventory.total(), inventory.remainingSeeds(),
+                fullOrder.deferredCount(map.getName()), renderQueue.size() + checkpointInFlight.size(), rendercnt);
+        }}
+        private long progressCompleted() {
+            if (!orderedMap()) return rendercnt;
+            synchronized(lock) {
+                if (!fullOrder.refresh()) return missingProgress().checked();
+                return FullRenderProgress.refreshed(fullOrder.total(map.getName()),
+                    fullOrder.deferredCount(map.getName()), renderQueue.size() + checkpointInFlight.size());
+            }
+        }
+        private void logOrderedProgress() {
+            if (orderedMap() && !quiet && progressLog.due(System.nanoTime(), progressLogIntervalNanos))
+                sendPeriodicProgress();
+        }
 
         /** Checks real native files, never display previews, across every sharing map/variant. */
         private boolean nativeCoverage(int x,int y) {
@@ -628,12 +654,18 @@ public class MapManager {
                 return;
             }
             if (natural && naturalPauseReason() != null) {
-                progress.reset(); scheduleDelayedJob(this, 1000); return;
+                scheduleDelayedJob(this, 1000); return;
             }
             // If doing resume, load existing tile IDs here (constructor was stupid, and caused timeouts for non-trivial maps - need to check PRs better....
             if (resume && (!resumeInitDone)) { // if resume render AND init not completed
-                sendMessage(String.format("Scanning map to find existing tiles for resume..."));
+                if (resumeScanMap == 0 && !pausefullrenders)
+                    sendMessage("Scanning map to find existing tiles for resume...");
+
                 while(resumeScanMap<world.maps.size()) {
+                    if (pausefullrenders) {
+                        scheduleDelayedJob(this, 1000);
+                        return;
+                    }
                     var scanMap=world.maps.get(resumeScanMap);boolean done;
                     if (natural && !scanMap.getName().equals(mapname)) {
                         synchronized(lock) { resumeScanMap++; resumeScanCursor = new org.dynmap.storage.filetree.TileScanCursor(); }
@@ -644,7 +676,7 @@ public class MapManager {
                     if(done)synchronized(lock){resumeScanMap++;resumeScanCursor=new org.dynmap.storage.filetree.TileScanCursor();}
                     if(System.currentTimeMillis()-lastPendingSaveTS>=savependingperiod*1000L){savePending(world,true);lastPendingSaveTS=System.currentTimeMillis();}
                     if(cancelled||Thread.currentThread().isInterrupted())return;
-                    if (natural && naturalPauseReason() != null) { progress.reset(); scheduleDelayedJob(this, 1000); return; }
+                    if (natural && naturalPauseReason() != null) { scheduleDelayedJob(this, 1000); return; }
                 }
                 sendMessage(String.format("Scan complete - starting render"));
                 resumeInitDone = true;	// Only due on first run
@@ -656,12 +688,10 @@ public class MapManager {
                     lastPendingSaveTS = System.currentTimeMillis();
                 }
                 if(pausefullrenders || tpspausefullrenders || storagePauseReason() != null) {
-                    progress.reset();
                     scheduleDelayedJob(this, 20*5); /* Delay 5 seconds and retry */
                     return;
                 }
                 else if(world.isLoaded() == false) {    /* Update renders are paused? */
-                    progress.reset();
                     if(!pausedforworld) {
                         pausedforworld = true;
                         logRoutineConsole("Paused " + rendertype + " for world '" + world.getName() + "' - world unloaded");
@@ -674,13 +704,12 @@ public class MapManager {
                     logRoutineConsole("Unpaused " + rendertype + " for world '" + world.getName() + "' - world reloaded");
                 }
                 long pacingDelay = speedPolicy.remainingDelayNanos(System.nanoTime(), fullRenderPlayers > 0);
-                if (inventory.done()) progress.sample(progressCompleted(), System.nanoTime() / 1000000, fullRenderPlayers > 0);
                 if (pacingDelay > 0) {
                     // Recheck presence while waiting, without occupying a render worker.
                     scheduleDelayedJob(this, Math.max(1, Math.min(1000, java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(pacingDelay))));
                     return;
                 }
-                if(orderedMap() && selectOrderedBatch()<0) {scheduleDelayedJob(this,1);return;}
+                if(orderedMap() && selectOrderedBatch()<0) {logOrderedProgress();scheduleDelayedJob(this,1);return;}
                 /* If render queue is empty, start next map */
                 if(renderQueue.isEmpty()) {
                     // Natural passes also seed disconnected generated terrain, at the same
@@ -702,7 +731,10 @@ public class MapManager {
                         int rndcalls = rendercalls.get();
                         if(rndcalls == 0) rndcalls = 1;
                         double rendtime = total_render_ns.doubleValue() * 0.000001 / rndcalls;
-                        if(activemapcnt > 1) {
+                        if(orderedMap()) {
+                            sendMessage(world.getName() + "/" + activemaps + " — " + renderLabel() + " complete.");
+                        }
+                        else if(activemapcnt > 1) {
                             if (skipcnt > 1)
                                 sendMessage(String.format("%s of maps [%s] of '%s' completed - %d tiles rendered each (%.2f msec/map-tile, %.2f msec per render) (%d tiles skipped)",
                                     renderLabel(), activemaps, world.getName(), rendercnt, msecpertile, rendtime, skipcnt));
@@ -766,7 +798,7 @@ public class MapManager {
                             sendMessage("Missing-tile pass complete for '"+world.getName()+"'; refreshing pre-existing tiles next.");
                             scheduleDelayedJob(this,0);return;
                         }
-                        sendMessage(rendertype + " of '" + world.getName() + "' finished - 100%, 0s remaining (base render; cleanup/zoom repairs may continue).");
+                        sendMessage(rendertype + " of '" + world.getName() + "' finished (100%).");
                         cleanup();
                         saveRefresh();
                         if(fullPass() && !natural && missingTileCheck != null) {
@@ -784,7 +816,6 @@ public class MapManager {
                     inventorySnapshot = null;
                     inventoryRequested = false;
                     if(orderedMap() && fullOrder.refresh())inventory.completed(fullOrder.total(map.getName()));
-                    progress.reset();
                     List<String> activemaplist = map.getMapNamesSharingRender(world);
                     /* Build active map list */
                     activemaps = "";
@@ -841,7 +872,7 @@ public class MapManager {
                 }
                 if(orderedMap()) {
                     int selection=selectOrderedBatch();
-                    if(selection<=0){scheduleDelayedJob(this,selection<0?1:0);return;}
+                    if(selection<=0){logOrderedProgress();scheduleDelayedJob(this,selection<0?1:0);return;}
                 }
                 int batchSize = speedPolicy.nextBatchSize(fullRenderPlayers > 0);
                 if(batchSize > 1) { /* Doing parallel renders? */
@@ -930,6 +961,7 @@ public class MapManager {
                 return;
             }
             synchronized(lock){checkpointInFlight.clear();}
+            logOrderedProgress();
             if(notdone) {
                 if(tile0 == null) {    /* fullrender */
                     long finished = System.nanoTime();
@@ -1045,9 +1077,8 @@ public class MapManager {
                     if(!cache.isEmpty()) {
                         rendercnt++;
                         timeaccum += System.currentTimeMillis() - tstart;
-                        if (((rendercnt % progressinterval) == 0) && (!quiet) && progressLog.due(System.nanoTime(),progressLogIntervalNanos)) {
-                            progress.sample(progressCompleted(), System.nanoTime() / 1000000, fullRenderPlayers > 0);
-                            sendMessage(progressSummary());
+                        if (!orderedMap() && ((rendercnt % progressinterval) == 0) && (!quiet) && progressLog.due(System.nanoTime(),progressLogIntervalNanos)) {
+                            sendPeriodicProgress();
                             skipcnt = 0;
                         }
                     }
@@ -1087,7 +1118,6 @@ public class MapManager {
             if (snapshot == null) return inventory.done();
             try {
                 boolean done = inventory.step(world, hd, snapshot, cxmin, cxmax, czmin, czmax);
-                if (done) progress.reset();
                 return done;
             } catch (java.io.InterruptedIOException stopped) {
                 return false;
@@ -1098,16 +1128,31 @@ public class MapManager {
             }
         }
 
+        private void sendPeriodicProgress() {
+            if (natural || map == null) return;
+            boolean ordered = orderedMap();
+            boolean existing = ordered && fullOrder.refresh();
+            long total = existing ? fullOrder.total(map.getName()) : inventory.total();
+            long completed = progressCompleted();
+            String phase = ordered ? (existing ? "refreshing existing tiles" : "checking for missing tiles") : rendertype;
+            String message = RenderProgressLog.line(world.getName(), activemaps, phase, completed, total, ordered);
+            if (sender == null || sender instanceof DynmapPlayer) core.getServer().sendRenderProgress(message);
+            if (sender != null) sender.sendMessage(message);
+        }
+
         private String progressSummary() {
             String pause = pausefullrenders ? "manual" : tpspausefullrenders ? "low TPS"
                 : !world.isLoaded() ? "world unloaded" : storagePauseReason();
             if (natural && pause == null) pause = naturalPauseReason();
+            String suffix = pause == null ? "" : " (paused: " + pause + ")";
+            if (map == null) return rendertype + " of '" + world.getName() + "': preparing first map" + suffix;
             String prefix = renderLabel() + " of '" + world.getName() + "' maps [" + activemaps + "]: ";
-            if (map == null) return rendertype + " of '" + world.getName() + "': preparing first map; ETA "
-                + (pause == null ? "calculating" : "paused (" + pause + ")");
-            if (!inventory.done() && pause != null) return prefix + "counting terrain; ETA paused (" + pause + ")";
-            if (!inventory.done()) return prefix + "counting terrain (" + inventory.phase() + "); ETA calculating";
-            return prefix + progress.describe(progressCompleted(), inventory.total(), System.nanoTime() / 1000000, pause);
+            if (!inventory.done()) return prefix + "counting terrain (" + inventory.phase() + ")" + suffix;
+            if (orderedMap() && !fullOrder.refresh())
+                return prefix + FullRenderProgress.describeCounts(missingProgress(), inventory.total()) + suffix;
+            boolean existing = orderedMap() && fullOrder.refresh();
+            long total = existing ? fullOrder.total(map.getName()) : inventory.total();
+            return prefix + RenderProgress.describe(progressCompleted(), total, existing) + suffix;
         }
 
         public void cancelRender() {
@@ -1192,7 +1237,7 @@ public class MapManager {
 
     private class DoZoomOutProcessing implements Runnable {
         public void run() {
-            if (!tpspausezoomout && storagePauseReason() == null) {
+            if (!zoomOutPaused()) {
                 Debug.debug("DoZoomOutProcessing started");
                 ArrayList<DynmapWorld> wl = new ArrayList<DynmapWorld>(worlds);
                 for(DynmapWorld w : wl) {
@@ -1714,7 +1759,7 @@ public class MapManager {
         catch(java.io.IOException invalid){Log.warning("Render checkpoint unavailable or invalid for world; starting safely");return;}
         if(cn==null&&f.isFile()&&safeLegacyPending(f)){cn=new ConfigurationNode(f);cn.load();}
         if(cn!=null) {
-            if(cn.containsKey("layout")&&!ProgressCheckpoint.layout(w).equals(cn.getString("layout",""))){Log.warning("Render checkpoint layout changed; saved work will not be rendered at incorrect coordinates");return;}
+            if(cn.containsKey("layout")&&!ProgressCheckpoint.compatibleLayout(w,cn.getString("layout",""))){Log.warning("Render checkpoint layout changed; saved work will not be rendered at incorrect coordinates");return;}
             var touches=cn.getNodes("touches");if(touches!=null)for(var touch:touches)touch(wname,touch.getInteger("x",0),touch.getInteger("y",0),touch.getInteger("z",0),touch.getString("reason","recovered update"));
             var volumes=cn.getNodes("touch-volumes");if(volumes!=null)for(var v:volumes)touchVolume(wname,v.getInteger("xmin",0),v.getInteger("ymin",0),v.getInteger("zmin",0),v.getInteger("xmax",0),v.getInteger("ymax",0),v.getInteger("zmax",0),v.getString("reason","recovered update"));
             /* Get the saved tile definitions */
@@ -1944,7 +1989,7 @@ public class MapManager {
                     if (restoredJob != null) {
                         var world = getWorld(restoredJob.getString("world", ""));
                         if (world != null && !world.isLoaded()) return;
-                        if (world != null && ProgressCheckpoint.layout(world).equals(restoredLayout)) {
+                        if (world != null && ProgressCheckpoint.compatibleLayout(world,restoredLayout)) {
                             String target = restoredJob.getString("mapname", "");
                             var map = world.maps.stream().filter(m -> m.getName().equals(target)).findFirst().orElse(null);
                             if (map != null && ledger.eligible(world, map)) {
@@ -2053,6 +2098,8 @@ public class MapManager {
 
     private volatile MissingTileCheck missingTileCheck;
     private volatile LegacyTileCleanup legacyTileCleanup;
+    private volatile MapStorageMaintenance storageMaintenance;
+    int storageMaintenancePlayers(){return fullRenderPlayers;}
     private volatile BackgroundTaskLog backgroundTaskLog;
     String legacyCleanupPauseReason(){return pausefullrenders||pauseupdaterenders?"manual pause":fullRenderPlayers>0&&(tpspausefullrenders||tpspauseupdaterenders)?"low TPS":null;}
 
@@ -2066,6 +2113,7 @@ public class MapManager {
             Thread t = new OurThreadFactory().newThread(r); t.setName("MCCMap Full Render Boost"); return t;
         });
         legacyTileCleanup=new LegacyTileCleanup(core,this);
+        storageMaintenance=new MapStorageMaintenance(core,this);
         naturalRenders = new NaturalRenders();
         scheduleDelayedJob(naturalRenders, 5000);
         tileQueue.start();
@@ -2116,6 +2164,7 @@ public class MapManager {
 
     public void stopRendering() {
         var backgroundLog=backgroundTaskLog;backgroundTaskLog=null;if(backgroundLog!=null)backgroundLog.close();
+        var maintenance=storageMaintenance;storageMaintenance=null;if(maintenance!=null)maintenance.close();
         var legacy=legacyTileCleanup;legacyTileCleanup=null;if(legacy!=null)legacy.close();
         var automatic = naturalRenders; if (automatic != null) automatic.stop();
         if(checkpointWorker!=null){checkpointWorker.shutdownNow();try{checkpointWorker.awaitTermination(5,TimeUnit.SECONDS);}catch(InterruptedException interrupted){Thread.currentThread().interrupt();}}
@@ -2219,15 +2268,19 @@ public class MapManager {
     private static void statsMessage(DynmapCommandSender sender, String text) { sender.sendMessage(StatsColors.format(text)); }
 
     String backgroundTaskSummary() {
-        var parts=new java.util.ArrayList<String>();
-        var automatic=naturalRenders;parts.add(automatic==null?"Natural rendering: not started":automatic.describe());
-        var refresh=staleTileRefresh;
-        if(refresh==null)parts.add("Stale refresh: disabled");
-        else {var state=refresh.describe();parts.add("Stale refresh: "+state.get(1).trim()+"; "+state.get(2).trim());}
-        var missing=missingTileCheck;if(missing!=null)parts.add(String.join("; ",missing.describe()));
-        var legacy=legacyTileCleanup;if(legacy!=null)parts.add(legacy.describe());
-        if(tileQueue!=null)parts.add("Tile updates queued: "+tileQueue.size());
-        return String.join(" | ",parts);
+        var tasks = new java.util.ArrayList<String>();
+        var natural = naturalRenders;
+        if (natural != null && natural.job != null) tasks.add("natural render");
+        var refresh = staleTileRefresh;
+        if (refresh != null && refresh.hasWork()) tasks.add("stale tile refresh");
+        var missing = missingTileCheck;
+        if (missing != null && missing.hasWork()) tasks.add("missing tile check");
+        var maintenance = storageMaintenance;
+        var legacy = legacyTileCleanup;
+        if ((maintenance != null && maintenance.hasWork()) || (legacy != null && legacy.hasWork()))
+            tasks.add("tile maintenance");
+        if (tileQueue != null && tileQueue.size() > 0) tasks.add("tile updates");
+        return tasks.isEmpty() ? "idle" : String.join(", ", tasks);
     }
 
     public void printProgress(DynmapCommandSender sender, String world) {
@@ -2266,8 +2319,10 @@ public class MapManager {
             + "% of original baseline (" + fullRenderPlayers + " players online; online worker limit " + fullRenderOnlineWorkers + "); stale refresh pacing is independent");
         statsMessage(sender, "Render pauses: updates=" + (pauseupdaterenders ? "manual" : tpspauseupdaterenders ? "low TPS" : "none")
             + ", full/radius=" + (pausefullrenders ? "manual" : tpspausefullrenders ? "low TPS" : "none")
+            + ", zoom-out=" + (pauseZoomOut ? "manual" : tpspausezoomout ? "low TPS" : "none")
             + ", storage=" + (storagePauseReason() == null ? "none" : storagePauseReason()));
         var legacy=legacyTileCleanup;if(legacy!=null)statsMessage(sender,legacy.describe());
+        var maintenance=storageMaintenance;if(maintenance!=null)statsMessage(sender,maintenance.describe());
         statsMessage(sender,core.getHttpsStatus());
         statsMessage(sender, "Tile Render Statistics:");
         MapStats tot = new MapStats();
@@ -2572,6 +2627,18 @@ public class MapManager {
     public boolean getTPSUpdateRenderPause() {
         return tpspauseupdaterenders;
     }
+    void setPauseZoomOut(boolean paused) {
+        pauseZoomOut = paused;
+    }
+
+    boolean isZoomOutManuallyPaused() {
+        return pauseZoomOut;
+    }
+
+    boolean zoomOutPaused() {
+        return pauseZoomOut || tpspausezoomout || storagePauseReason() != null;
+    }
+
     public boolean getTPSZoomOutPause() {
         return tpspausezoomout;
     }

@@ -101,7 +101,7 @@ public class MapStorageResourceHandler extends AbstractHandler {
             etag = "\"" + blankpnghash + "\"";
         }
         else {
-            etag = "\"" + tr.hashCode + "\"";
+            etag = "\"" + tr.hashCode + "-" + tr.format.getFileExt() + "-" + tr.image.length() + "\"";
         }
         response.setHeader("ETag", etag);
         String ifnullmatch = request.getHeader("If-None-Match");

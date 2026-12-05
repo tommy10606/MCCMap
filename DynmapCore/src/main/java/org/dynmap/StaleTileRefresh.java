@@ -90,6 +90,7 @@ final class StaleTileRefresh implements AutoCloseable {
     void recordFinished(HDMapTile tile,long elapsed,long slice,int parallel){var a=awaiting.get(tile);if(a!=null){nextRender=System.nanoTime()+StaleTileRefreshSettings.cooldownNanos(elapsed,slice,parallel,speedPercent);if(awaiting.remove(tile,a)&&!a.successful.get())failed.incrementAndGet();}}
     boolean owns(MapTile tile){return awaiting.containsKey(tile);}
     Set<MapTile> ownedTiles(){return new HashSet<>(awaiting.keySet());}
+    boolean hasWork() { return scanningNow || pendingCount > 0 || !awaiting.isEmpty(); }
     List<String> describe(){return List.of("Stale tile refresh:","  State: "+(errorState!=null?errorState:closed?"stopped":scanningNow?"scanning":manager.stalePauseReason(backlogLimit)!=null?"paused: "+manager.stalePauseReason(backlogLimit):pendingCount>0?"dispatching":"waiting"),
         "  Pending: "+pendingCount+"; awaiting render: "+awaiting.size(),"  Since startup: submitted="+submitted+", completed="+completed+", expired="+expired+", failed="+failed,
         "  Scan progress: map "+Math.min(scopeIndex+1,scopes.size())+" of "+scopes.size()+"; restart checkpoint "+(checkpoint==null?"unavailable":"enabled"),

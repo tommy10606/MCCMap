@@ -1,4 +1,4 @@
-version: 0.20
+version: 2.0
 #
 # Default template for "Normal" environment worlds (deftemplatesuffix="low_boost_hi")
 #  Uses the HDMap renderer with view from the SE with the "lowres" resolution (4 pixels per block edge), with boosted tiles
@@ -32,12 +32,3 @@ templates:
         # Adjust extra zoom in levels - default is 2
         mapzoomin: 4
         boostzoom: 2
-      - class: org.dynmap.hdmap.HDMap
-        name: cave
-        title: "Cave"
-        prefix: ct
-        perspective: iso_SE_60_lowres
-        shader: cave
-        lighting: default
-        # Adjust extra zoom in levels - default is 2
-        mapzoomin: 4

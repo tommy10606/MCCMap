@@ -23,7 +23,9 @@ public final class ScanCursor {
         if(!name.isEmpty())for(String part:name.split("/",-1))if(part.isEmpty()||part.equals(".")||part.equals("..")||part.chars().anyMatch(Character::isISOControl))throw new IOException("Invalid scan cursor");
     }
     public synchronized ConfigurationNode save(){var node=new ConfigurationNode();node.put("directories",new ArrayList<>(directories));if(current!=null)node.put("current",current);node.put("after",after);return node;}
-    public synchronized Path next(Path root)throws IOException {
+    public synchronized Path next(Path root)throws IOException {return next(root,false);}
+    public synchronized Path next(Path root, boolean includeDirectories)throws IOException {return next(root,includeDirectories,true);}
+    public synchronized Path next(Path root, boolean includeDirectories,boolean descend)throws IOException {
         if(offered!=null)return offered;
         root=root.toAbsolutePath().normalize();
         while(true){
@@ -36,7 +38,7 @@ public final class ScanCursor {
             if(index>=listing.size()){current=null;listing=null;continue;}
             String name=listing.get(index);Path path=dir.resolve(name);
             if(Files.isDirectory(path,LinkOption.NOFOLLOW_LINKS)&&!Files.isSymbolicLink(path)){
-                String child=root.relativize(path).toString().replace(java.io.File.separatorChar,'/');valid(child);directories.addLast(child);after=name;index++;continue;
+                String child=root.relativize(path).toString().replace(java.io.File.separatorChar,'/');valid(child);if(descend)directories.addLast(child);if(includeDirectories){offered=path;return path;}after=name;index++;continue;
             }
             if(!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)){after=name;index++;continue;}
             offered=path;return path;

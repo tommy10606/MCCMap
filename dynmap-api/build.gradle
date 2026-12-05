@@ -11,7 +11,7 @@ description = "dynmap-api"
 
 
 dependencies {
-    compileOnly 'io.papermc.paper:paper-api:26.3.build.244-stable'
+    compileOnly 'io.papermc.paper:paper-api:26.3.build.273-stable'
     compileOnly project(":DynmapCoreAPI")
 }
 

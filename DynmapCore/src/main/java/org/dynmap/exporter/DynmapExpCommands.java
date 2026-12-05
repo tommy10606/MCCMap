@@ -61,7 +61,7 @@ public class DynmapExpCommands {
     public boolean processCommand(DynmapCommandSender sender, String cmd, String commandLabel, String[] args, DynmapCore core) {
         /* Re-parse args - handle doublequotes */
         args = DynmapCore.parseArgs(args, sender);
-        if(args.length < 1)
+        if(args == null || args.length < 1)
             return false;
         if(!core.checkPlayerPermission(sender, "mccmapexport.export")) {
             return true;
@@ -153,6 +153,10 @@ public class DynmapExpCommands {
     }
 
     private boolean handleSetExport(DynmapCommandSender sender, String[] args, ExportContext ctx, DynmapCore core) {
+        if (args.length % 2 == 0) {
+            core.missingArguments(sender, "mccmapexport", args[0], "Supply a value for " + args[args.length - 1] + ".");
+            return true;
+        }
         if (args.length < 3) {
             sender.sendMessage(String.format("Bounds: <%s,%s,%s> - <%s,%s,%s> on world '%s'", val(ctx.xmin), val(ctx.ymin), val(ctx.zmin),
                     val(ctx.xmax), val(ctx.ymax), val(ctx.zmax), ctx.world));
@@ -339,6 +343,10 @@ public class DynmapExpCommands {
     }
 
     private boolean handlePurgeExport(DynmapCommandSender sender, String[] args, ExportContext ctx, DynmapCore core) {
+        if (args.length == 1) {
+            core.missingArguments(sender, "mccmapexport", args[0], "Supply an export name.");
+            return true;
+        }
         if (args.length > 1) {
             String basename = args[1];
             basename = basename.replace('/', '_');

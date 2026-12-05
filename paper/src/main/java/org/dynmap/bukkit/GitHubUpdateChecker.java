@@ -78,7 +78,10 @@ final class GitHubUpdateChecker {
         }
         if (newest == null) return "Update status unknown: no published "
             + (includePrereleases ? "" : "stable ") + "GitHub Release found. " + RELEASES;
-        if (newest.compareTo(installed) > 0) return "Update Available! Running " + installed.text()
+        int comparison = installed.compareTo(newest);
+        if (comparison > 0) return "Running development version " + installed.text()
+            + ". The latest published version on GitHub is " + newest.text() + ".";
+        if (comparison < 0) return "Update Available! Running " + installed.text()
             + "; latest " + newest.text() + ". Download: " + RELEASES;
         return "Running the most up to date version.";
     }

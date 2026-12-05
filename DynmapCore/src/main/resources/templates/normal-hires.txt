@@ -1,4 +1,4 @@
-version: 0.20
+version: 2.0
 #
 # Default template for "Normal" environment worlds (deftemplatesuffix="lhires")
 #  Uses the HDMap renderer with view from the SE with the "hires" resolution (16 pixels per block edge)
@@ -32,11 +32,3 @@ templates:
         shader: stdtexture
         lighting: shadows
         mapzoomin: 1
-      - class: org.dynmap.hdmap.HDMap
-        name: cave
-        title: "Cave"
-        prefix: ct
-        perspective: iso_SE_60_lowres
-        shader: cave
-        lighting: default
-        mapzoomin: 3

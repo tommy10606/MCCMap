@@ -234,6 +234,7 @@ public class DynmapCore implements DynmapCommonAPI {
         return migrate_chunks;
     }
 
+    public boolean hasWebpTools() { return cwebpPath != null && dwebpPath != null; }
     public String getCWEBPPath() {
         if ((cwebpPath == null) && (!did_cwebpPath_warn)) {
             Log.severe("ERROR: trying to use WEBP without cwebp tool installed or cwebpPath set properly");
@@ -483,36 +484,12 @@ public class DynmapCore implements DynmapCommonAPI {
         // Inject core instance
         ImageIOManager.core = this;
         // Check for webp support
-        cwebpPath = configuration.getString("cwebpPath", null);
-        dwebpPath = configuration.getString("dwebpPath", null);
-        if (cwebpPath == null) {
-            cwebpPath = findExecutableOnPath("cwebp");
-        }
-        if (dwebpPath == null) {
-            dwebpPath = findExecutableOnPath("dwebp");
-        }
-        if (cwebpPath != null) {
-            File file = new File(cwebpPath);
-            if (!file.isFile() || !file.canExecute()) {
-                cwebpPath = null;
-            }
-        }
-        if (dwebpPath != null) {
-            File file = new File(dwebpPath);
-            if (!file.isFile() || !file.canExecute()) {
-                dwebpPath = null;
-            }
-        }
-        if ((cwebpPath != null) && (dwebpPath != null)) {
-            Log.info("Found cwebp at " + cwebpPath + " and dwebp at " + dwebpPath + ": webp format enabled");
-        }
-        else {
-            cwebpPath = dwebpPath = null;
-        }
+        // WebP encoders/decoders are bundled; external tools are no longer required.
+        cwebpPath = dwebpPath = null;
         /* Get default image format */
         def_image_format = configuration.getString("image-format", "png");
         MapType.ImageFormat fmt = MapType.ImageFormat.fromID(def_image_format);
-        if ((fmt == null) || ((fmt.enc == ImageEncoding.WEBP) && (cwebpPath == null))) {
+        if ((fmt == null) || ((fmt.enc == ImageEncoding.WEBP) && !org.dynmap.utils.WebpCodec.available())) {
             Log.severe("Invalid image-format: " + def_image_format);
             def_image_format = "png";
             fmt = MapType.ImageFormat.fromID(def_image_format);
@@ -849,6 +826,7 @@ public class DynmapCore implements DynmapCommonAPI {
 
     void applyRenderingPauses(int players) {
         if (mapManager == null) return;
+        mapManager.setPauseZoomOut(manualFullPause && manualUpdatePause);
         mapManager.updateRenderPlayerCount(players);
         mapManager.setPauseFullRadiusRenders(manualFullPause || (fullrenderplayerlimit > 0 && players >= fullrenderplayerlimit));
         mapManager.setPauseUpdateRenders(manualUpdatePause || (updateplayerlimit > 0 && players >= updateplayerlimit));
@@ -1135,6 +1113,7 @@ public class DynmapCore implements DynmapCommonAPI {
         "triggerstats",
         "resetstats",
         "pause",
+        "resume",
         "purgequeue",
         "purgemap",
         "purgeworld",
@@ -1186,22 +1165,24 @@ public class DynmapCore implements DynmapCommonAPI {
         new CommandInfo("mccmap", "radiusrender", "<world> <x> <z> <radius> <map>", "Render at least <radius> block radius from location <x>,<z> on world <world> on map <map>."),
         new CommandInfo("mccmap", "updaterender", "Render updates starting at your location on all maps."),
         new CommandInfo("mccmap", "updaterender", "<map>", "Render updates starting at your location on map <map>."),
-        new CommandInfo("mccmap", "updaterender", "<world> <x> <z> <map>", "Render updates starting at location <x>,<z> on world <world> for map <map>."),
+        new CommandInfo("mccmap", "updaterender", "<world> <x> <z> [map]", "Render updates starting at location <x>,<z> on world <world> for map <map>."),
         new CommandInfo("mccmap", "cancelrender", "Cancels any active renders on current world."),
         new CommandInfo("mccmap", "cancelrender", "<world>", "Cancels any active renders of world <world>."),
-        new CommandInfo("mccmap", "stats", "Show render statistics."),
-        new CommandInfo("mccmap", "progress", "[world]", "Show per-map render percentage and estimated time remaining."),
+        new CommandInfo("mccmap", "stats", "[world]", "Show render statistics."),
+        new CommandInfo("mccmap", "progress", "[world]", "Show per-map render progress."),
         new CommandInfo("mccmap", "status", "[world]", "Alias for progress."),
         new CommandInfo("mccmap", "naturalrender", "[status|on|off|resume]", "Control automatic background map rendering."),
-        new CommandInfo("mccmap", "tpscheck", "off|on|status", "Bypass TPS checks for 24 hours, restore them, or show status."),
+        new CommandInfo("mccmap", "tpscheck", "[off|on|status]", "Bypass TPS checks for 24 hours, restore them, or show status."),
         new CommandInfo("mccmap", "triggerstats", "Show render update trigger statistics."),
-        new CommandInfo("mccmap", "resetstats", "Reset render statistics."),
+        new CommandInfo("mccmap", "resetstats", "[world]", "Reset render statistics."),
         new CommandInfo("mccmap", "purgequeue", "Empty all pending tile updates from update queue."),
         new CommandInfo("mccmap", "purgequeue", "<world>", "Empty all pending tile updates from update queue for world <world>."),
         new CommandInfo("mccmap", "purgemap", "<world> <map>", "Delete all existing tiles for map <map> on world <world>."),
         new CommandInfo("mccmap", "purgeworld", "<world>", "Delete all existing directories for world <world>."),
-        new CommandInfo("mccmap", "pause", "Show render pause state."),
-        new CommandInfo("mccmap", "pause", "<all|none|full|update>", "Set render pause state."),
+        new CommandInfo("mccmap", "resume", "Clear manual render pauses."),
+        new CommandInfo("mccmap", "help", "[subcommand]", "Show command usage."),
+        new CommandInfo("mccmap", "pause", "Pause all rendering."),
+        new CommandInfo("mccmap", "pause", "<all|full|update|none|status>", "Choose a pause mode or show the current state."),
         new CommandInfo("mccmap", "quiet", "Stop output from active jobs."),
         new CommandInfo("mccmap", "version", "Return version information"),
         new CommandInfo("mccmap", "dumpmemory", "Return mempry use information"),
@@ -1253,39 +1234,56 @@ public class DynmapCore implements DynmapCommonAPI {
         new CommandInfo("mccmarker", "listcircles", "List details of all circles."),
         new CommandInfo("mccmarker", "updatecircle", "<label> <arg>:<value> ...", "Update attributes of circle with label of <label>."),
         new CommandInfo("mccmarker", "updatecircle", "id:<id> <arg>:<value> ...", "Update attributes of circle with ID of <id>."),
+        new CommandInfo("mccmarker", "getlabel", "<label|id:id> [type:icon|area|circle|line]", "Show the marker label."),
+        new CommandInfo("mccmarker", "getdesc", "<label|id:id> [type:icon|area|circle|line]", "Show the marker description."),
+        new CommandInfo("mccmarker", "resetdesc", "<label|id:id> [type:icon|area|circle|line]", "Clear the marker description."),
+        new CommandInfo("mccmarker", "appenddesc", "<label|id:id> [type:icon|area|circle|line] desc:<text>", "Append to the marker description."),
+        new CommandInfo("mccmarker", "importdesc", "<label|id:id> [type:icon|area|circle|line] file:<filename>", "Import a marker description."),
+        new CommandInfo("mccmarker", "importlabel", "<label|id:id> [type:icon|area|circle|line] file:<filename>", "Import a marker label."),
         new CommandInfo("mccmapconfig", "", "List and modify dynmap configuration."),
+        new CommandInfo("mccmapconfig", "perspectivelist", "List perspectives."),
+        new CommandInfo("mccmapconfig", "shaderlist", "List shaders."),
+        new CommandInfo("mccmapconfig", "lightinglist", "List lighting definitions."),
+        new CommandInfo("mccmapconfig", "blocklist", "List block IDs."),
         new CommandInfo("mccmapconfig", "worldlist", "List all worlds configured (enabled or disabled)."),
         new CommandInfo("mccmapconfig", "worldset", "<world> enabled:<true|false>", "Enable or disable world named <world>."),
         new CommandInfo("mccmapconfig", "worldset", "<world> center:<x/y/z|here|default>", "Set map center for world <world> to ccoordinates <x>,<y>,<z>."),
         new CommandInfo("mccmapconfig", "worldset", "<world> extrazoomout:<N>", "Set extra zoom out levels for world <world>."),
         new CommandInfo("mccmapconfig", "maplist", "<world>", "List all maps for world <world>"),
         new CommandInfo("mccmapconfig", "mapdelete", "<world>:<map>", "Delete map <map> from world <world>."),
-        new CommandInfo("mccmapconfig", "mapadd", "<world>:<map> <attrib>:<value> <attrib>:<value>", "Create map for world <world> with name <map> using provided attributes."),
-        new CommandInfo("mccmapconfig", "mapset", "<world>:<map> <attrib>:<value> <attrib>:<value>", "Update map <map> of world <world> with new attribute values."),
+        new CommandInfo("mccmapconfig", "mapadd", "<world>:<map> [attribute:value ...]", "Create map for world <world> with name <map> using provided attributes."),
+        new CommandInfo("mccmapconfig", "mapset", "<world>:<map> <attribute:value> ...", "Update map <map> of world <world> with new attribute values."),
         new CommandInfo("mccmapconfig", "worldreset", "<world>", "Reset world <world> to default template for world type"),
         new CommandInfo("mccmapconfig", "worldreset", "<world> <templatename>", "Reset world <world> to template <templatename>."),
         new CommandInfo("mccmapconfig", "worldgetlimits", "<world>", "List visibity and hidden limits for world"),
         new CommandInfo("mccmapconfig", "worldaddlimit", "<world> corner1:<x>/<z> corner2:<x>/<z>", "Add rectangular visibilty limit"),
         new CommandInfo("mccmapconfig", "worldaddlimit", "<world> type:round center:<x>/<z> radius:<radius>", "Add round visibilty limit"),
         new CommandInfo("mccmapconfig", "worldaddlimit", "<world> limittype:hidden corner1:<x>/<z> corner2:<x>/<z>", "Add rectangular hidden limit"),
-        new CommandInfo("mccmapconfig", "worldaddlimit", "<world> limittype:hidden hitype:round center:<x>/<z> radius:<radius>", "Add round hidden limit"),
+        new CommandInfo("mccmapconfig", "worldaddlimit", "<world> limittype:hidden type:round center:<x>/<z> radius:<radius>", "Add round hidden limit"),
         new CommandInfo("mccmapconfig", "worldremovelimit", "<world> <limit-index>", "Remove world limit with index limit-index"),
         new CommandInfo("mccmapexport", "", "Set and execute exports in OBJ format."),
-        new CommandInfo("mccmapexport", "set", "<attrib> <value> ...", "Set bounds attributes for OBJ export."),
+        new CommandInfo("mccmapexport", "info", "Show current export settings."),
+        new CommandInfo("mccmapexport", "set", "Show current bounds."),
+        new CommandInfo("mccmapexport", "set", "<attrib> <value> ...", "Set x0, x1, y0, y1, z0, z1, world, shader, byChunk, byBlockID, byBlockIDData or byTexture."),
         new CommandInfo("mccmapexport", "reset", "Reset all bounds for OBJ export."),
         new CommandInfo("mccmapexport", "pos0", "Set first corner of bounds to player's position."),
         new CommandInfo("mccmapexport", "pos1", "Set second corner of bounds to player's position."),
-        new CommandInfo("mccmapexport", "radius", "<radius>", "Set bounds to radius <radius> around player's position."),
-        new CommandInfo("mccmapexport", "export", "<name>", "Export map data to <name>.zip in export path."),
+        new CommandInfo("mccmapexport", "radius", "[radius]", "Set bounds to radius <radius> around player's position."),
+        new CommandInfo("mccmapexport", "export", "[name]", "Export map data to <name>.zip in export path."),
         new CommandInfo("mccmapexport", "purge", "<name>", "Purge exported map data <name>.zip from export path.")
     };
+
+    public void missingArguments(DynmapCommandSender sender, String cmd, String subcmd, String detail) {
+        sender.sendMessage("More arguments needed. " + detail);
+        printCommandHelp(sender, cmd, subcmd);
+    }
 
     public void printCommandHelp(DynmapCommandSender sender, String cmd, String subcmd) {
         boolean matched = false;
         if((subcmd != null) && (!subcmd.equals(""))) {
             for(CommandInfo ci : commandinfo) {
                 if(ci.matches(cmd, subcmd)) {
-                    sender.sendMessage(String.format("/%s %s %s - %s", ci.cmd, ci.subcmd, ci.args, ci.helptext));
+                    sender.sendMessage(String.format("/%s %s%s - %s", ci.cmd, ci.subcmd, ci.args.isEmpty() ? "" : " " + ci.args, ci.helptext));
                     matched = true;
                 }
             }
@@ -1293,6 +1291,13 @@ public class DynmapCore implements DynmapCommonAPI {
                 sender.sendMessage("Invalid subcommand: " + subcmd);
             }
             else {
+                Set<String> fields = switch (cmd) {
+                    case "mccmapconfig" -> dmapcmds.argumentFields(subcmd);
+                    case "mccmarker" -> markerapi == null ? Collections.emptySet() : markerapi.argumentFields(subcmd);
+                    default -> Collections.emptySet();
+                };
+                if (!fields.isEmpty())
+                    sender.sendMessage("Available settings (field:value): " + String.join(", ", fields));
                 return;
             }
         }
@@ -1304,7 +1309,7 @@ public class DynmapCore implements DynmapCommonAPI {
         String subcmdlist = " Valid subcommands:";
         TreeSet<String> ts = new TreeSet<String>();
         for(CommandInfo ci : commandinfo) {
-            if(ci.matches(cmd)) {
+            if(ci.matches(cmd) && !ci.subcmd.isEmpty()) {
                 ts.add(ci.subcmd);
             }
         }
@@ -1476,6 +1481,21 @@ public class DynmapCore implements DynmapCommonAPI {
             sender.sendMessage("MCCMap failed to initialize properly: commands not available");
             return true;
         }
+        cmd = cmd.toLowerCase(java.util.Locale.ROOT);
+        if (commandLabel.endsWith("?")) {
+            printCommandHelp(sender, cmd, args.length == 0 ? "" : args[0].toLowerCase(java.util.Locale.ROOT));
+            return true;
+        }
+        if (args.length == 0) {
+            missingArguments(sender, cmd, "", "Choose a subcommand.");
+            return true;
+        }
+        if (args[args.length - 1].endsWith("?")) {
+            String subcommand = args[0];
+            if (args.length == 1) subcommand = subcommand.substring(0, subcommand.length() - 1);
+            printCommandHelp(sender, cmd, subcommand.toLowerCase(java.util.Locale.ROOT));
+            return true;
+        }
         if(cmd.equalsIgnoreCase("mccmarker")) {
             if(!MarkerAPIImpl.onCommand(this, sender, cmd, commandLabel, args)) {
                 printCommandHelp(sender, cmd, (args.length > 0)?args[0]:"");
@@ -1527,6 +1547,10 @@ public class DynmapCore implements DynmapCommonAPI {
                 }
             }
             else if(c.equals("radiusrender") && checkPlayerPermission(sender,"radiusrender")) {
+                if (args.length == 1 || args.length == 4 || (player == null && args.length < 5)) {
+                    missingArguments(sender, cmd, c, "Supply a radius in game or world, x, z and radius.");
+                    return true;
+                }
                 int radius = 0;
                 String mapname = null;
                 DynmapLocation loc = null;
@@ -1534,7 +1558,7 @@ public class DynmapCore implements DynmapCommonAPI {
                     try {
                         radius = Integer.parseInt(args[1]); /* Parse radius */
                     } catch (NumberFormatException nfe) {
-                        sender.sendMessage("Invalid radius: " + args[1]);
+                        missingArguments(sender, cmd, c, "Supply a numeric radius, or a world followed by x, z and radius.");
                         return true;
                     }
                     if(radius < 0)
@@ -1582,7 +1606,11 @@ public class DynmapCore implements DynmapCommonAPI {
             } else if(c.equals("updaterender") && checkPlayerPermission(sender,"updaterender")) {
                 String mapname = null;
                 DynmapLocation loc = null;
-                if(args.length <= 3) {  /* Just command, or command plus map */
+                if (args.length == 3 || (player == null && args.length < 4)) {
+                    missingArguments(sender, cmd, c, "Supply world, x and z for a coordinate-based render.");
+                    return true;
+                }
+                if(args.length <= 2) {  /* Just command, or command plus map */
                     if(args.length > 1)
                         mapname = args[1];
                     if (player != null)
@@ -1616,6 +1644,10 @@ public class DynmapCore implements DynmapCommonAPI {
                 if(loc != null)
                     mapManager.renderFullWorld(loc, sender, mapname, true, false);
             } else if (c.equals("hide")) {
+                if (args.length == 1 && player == null) {
+                    missingArguments(sender, cmd, c, "Supply a player name from the console.");
+                    return true;
+                }
                 if (args.length == 1) {
                     if(player != null && checkPlayerPermission(sender,"hide.self")) {
                         playerList.setVisible(player.getName(),false);
@@ -1628,6 +1660,10 @@ public class DynmapCore implements DynmapCommonAPI {
                     }
                 }
             } else if (c.equals("show")) {
+                if (args.length == 1 && player == null) {
+                    missingArguments(sender, cmd, c, "Supply a player name from the console.");
+                    return true;
+                }
                 if (args.length == 1) {
                     if(player != null && checkPlayerPermission(sender,"show.self")) {
                         playerList.setVisible(player.getName(),true);
@@ -1640,6 +1676,10 @@ public class DynmapCore implements DynmapCommonAPI {
                     }
                 }
             } else if (c.equals("fullrender") && checkPlayerPermission(sender,"fullrender")) {
+                if (args.length > 1 && Arrays.stream(args, 1, args.length).allMatch("resume"::equalsIgnoreCase)) {
+                    missingArguments(sender, cmd, c, "Supply a world after resume.");
+                    return true;
+                }
                 String map = null;
                 if (args.length > 1) {
                     boolean resume = false;
@@ -1674,7 +1714,7 @@ public class DynmapCore implements DynmapCommonAPI {
                     if(loc != null)
                         mapManager.renderFullWorld(loc, sender, map, false, false);
                 } else {
-                    sender.sendMessage("World name is required");
+                    missingArguments(sender, cmd, c, "World name is required.");
                 }
             } else if (c.equals("cancelrender") && checkPlayerPermission(sender,"cancelrender")) {
                 if (args.length > 1) {
@@ -1690,7 +1730,7 @@ public class DynmapCore implements DynmapCommonAPI {
                     if(loc != null)
                         mapManager.cancelRender(loc.world, sender);
                 } else {
-                    sender.sendMessage("World name is required");
+                    missingArguments(sender, cmd, c, "World name is required.");
                 }
             } else if (c.equals("purgequeue") && checkPlayerPermission(sender, "purgequeue")) {
                 if (args.length > 1) {
@@ -1705,13 +1745,13 @@ public class DynmapCore implements DynmapCommonAPI {
                 if (args.length > 2) {
                     mapManager.purgeMap(sender, args[1], args[2]);
                 } else {
-                    sender.sendMessage("World name and map name values are required");
+                    missingArguments(sender, cmd, c, args.length == 2 ? "Supply a map name after the world." : "Supply a world and a map name.");
                 }
             } else if (c.equals("purgeworld") && checkPlayerPermission(sender,"purgeworld")) {
                 if (args.length > 1) {
                     mapManager.purgeWorld(sender, args[1]);
                 } else {
-                    sender.sendMessage("World name is required");
+                    missingArguments(sender, cmd, c, "World name is required.");
                 }
             } /*else if (c.equals("reload") && checkPlayerPermission(sender, "reload")) {
                 sender.sendMessage("Reloading MCCMap...");
@@ -1728,24 +1768,24 @@ public class DynmapCore implements DynmapCommonAPI {
                 mapManager.printProgress(sender, args.length > 1 ? args[1] : null);
             } else if (c.equals("triggerstats") && checkPlayerPermission(sender, "stats")) {
                 mapManager.printTriggerStats(sender);
-            } else if (c.equals("pause") && checkPlayerPermission(sender, "pause")) {
-                if(args.length == 1) {
+            } else if ((c.equals("pause") || c.equals("resume")) && checkPlayerPermission(sender, "pause")) {
+                boolean resume = c.equals("resume");
+                if (args.length > (resume ? 1 : 2)) {
+                    printCommandHelp(sender, cmd, c);
+                    return true;
                 }
-                else if(args[1].equals("full")) {
-                    setPauseFullRadiusRenders(true);
-                    setPauseUpdateRenders(false);
-                }
-                else if(args[1].equals("update")) {
-                    setPauseFullRadiusRenders(false);
-                    setPauseUpdateRenders(true);
-                }
-                else if(args[1].equals("all")) {
-                    setPauseFullRadiusRenders(true);
-                    setPauseUpdateRenders(true);
-                }
-                else {
-                    setPauseFullRadiusRenders(false);
-                    setPauseUpdateRenders(false);
+                String mode = resume ? "none" : args.length == 1 ? "all" : args[1].toLowerCase(java.util.Locale.ROOT);
+                switch (mode) {
+                    case "status" -> { } // Read-only.
+                    case "all", "full", "update", "none" -> {
+                        manualFullPause = mode.equals("all") || mode.equals("full");
+                        manualUpdatePause = mode.equals("all") || mode.equals("update");
+                        applyRenderingPauses(getServer().getOnlinePlayers().length);
+                    }
+                    default -> {
+                        printCommandHelp(sender, cmd, c);
+                        return true;
+                    }
                 }
                 if(getPauseFullRadiusRenders())
                     sender.sendMessage("Full/Radius renders are PAUSED");
@@ -1759,7 +1799,9 @@ public class DynmapCore implements DynmapCommonAPI {
                     sender.sendMessage("Update renders are TPS PAUSED");
                 else
                     sender.sendMessage("Update renders are ACTIVE");
-                if (mapManager.getTPSZoomOutPause())
+                if (mapManager.isZoomOutManuallyPaused())
+                    sender.sendMessage("Zoom out processing is PAUSED");
+                else if (mapManager.getTPSZoomOutPause())
                     sender.sendMessage("Zoom out processing is TPS PAUSED");
                 else
                     sender.sendMessage("Zoom out processing is ACTIVE");
@@ -1932,7 +1974,7 @@ public class DynmapCore implements DynmapCommonAPI {
         } else if (subcommand.equals("naturalrender") && checkPlayerPermission(sender, "fullrender")) {
             if (args.length == 2) { String prefix = args[1]; return Arrays.asList("status", "on", "off", "resume").stream().filter(s -> s.startsWith(prefix)).collect(Collectors.toList()); }
         } else if (subcommand.equals("pause") && checkPlayerPermission(sender, "pause")) {
-            List<String> suggestions = Arrays.asList("full", "update", "all", "none");
+            List<String> suggestions = Arrays.asList("all", "full", "update", "none", "status");
 
             if (args.length == 2) {
                 final String arg = args[1];
@@ -1987,6 +2029,7 @@ public class DynmapCore implements DynmapCommonAPI {
         // Merge the finalConfiguration, templateConfiguration and worldConfiguration.
         finalConfiguration.extend(templateConfiguration);
         finalConfiguration.extend(worldConfiguration);
+        CaveMapSettings.remove(finalConfiguration);
         if ((worldConfiguration == null || worldConfiguration.getString("name", null) == null) && !configuration.getBoolean("auto-enable-new-worlds", true)) finalConfiguration.put("enabled", false);
 
         Log.verboseinfo("Configuration of world " + world.getName());

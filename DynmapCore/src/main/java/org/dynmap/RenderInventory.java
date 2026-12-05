@@ -7,7 +7,9 @@ import org.dynmap.hdmap.HDMap;
 import org.dynmap.utils.ScanCursor;
 import org.dynmap.utils.TileFlags;
 
-/** Bounded, restartable estimate from generated region headers, never chunk generation. */
+/** Bounded, restartable conservative coverage from generated region headers, never chunk generation.
+ * Full-height projection includes possible empty positions; it is not a missing-image count.
+ */
 final class RenderInventory {
     private String phase = "regions";
     private ScanCursor regions = new ScanCursor();
@@ -37,6 +39,7 @@ final class RenderInventory {
     }
     synchronized void completed(long count) {phase="done";total=Math.max(0,count);chunks.clear();tiles.clear();}
     synchronized long total() { return total; }
+    synchronized long remainingSeeds() { return tiles.countFlags(); }
     synchronized boolean done() { return phase.equals("done") || phase.equals("unavailable"); }
     synchronized String phase() { return phase; }
     synchronized void unavailable() { phase = "unavailable"; chunks.clear(); tiles.clear(); }

@@ -348,6 +348,12 @@ public abstract class MapStorage {
         }
     }
 
+    protected boolean tryWriteLock(String baseFilename) {
+        synchronized(lock) {
+            if(filelocks.containsKey(baseFilename))return false;
+            filelocks.put(baseFilename,WRITELOCK);return true;
+        }
+    }
     protected boolean getWriteLock(String baseFilename) {
         synchronized(lock) {
             boolean got_lock = false;

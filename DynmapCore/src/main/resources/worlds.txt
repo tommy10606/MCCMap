@@ -83,17 +83,6 @@ worlds:
   #      shader: stdtexture
   #      lighting: shadows
   #      mapzoomin: 1
-  #    - class: org.dynmap.hdmap.HDMap
-  #      name: cave
-  #      title: "Cave"
-  #      prefix: ct
-  #      perspective: iso_SE_60_lowres
-  #      shader: cave
-  #      lighting: default
-  #      mapzoomin: 3
-  #      # maps can be set to `readonly: false` to prevent updates
-  #      readonly: false
-  #
   # To just label world, and inherit rest from template, just provide name and title
   #- name: world2
   #  title: "Second World"

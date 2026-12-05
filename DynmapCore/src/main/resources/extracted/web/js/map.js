@@ -258,7 +258,7 @@ DynMap.prototype = {
                 }
                 else {
                     worldName = 'world';
-                    mapName = [ 'surface', 'flat', 'biome', 'cave' ].includes(mapindex) ? mapindex : 'flat';
+                    mapName = [ 'surface', 'flat', 'biome' ].includes(mapindex) ? mapindex : 'flat';
                 }
                 map.element = $('<li/>')
                     .addClass('map item')

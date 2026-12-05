@@ -243,16 +243,26 @@ block-alias:
 #    "diamond_ore": "coal_ore"
 
 # Default image format for HDMaps (png, jpg, jpg-q75, jpg-q80, jpg-q85, jpg-q90, jpg-q95, jpg-q100, webp, webp-q75, webp-q80, webp-q85, webp-q90, webp-q95, webp-q100, webp-l),
-# Note: any webp format requires the presence of the 'webp command line tools' (cwebp, dwebp) (https://developers.google.com/speed/webp/download)
+# WebP support is bundled; no external tools or runtime download is required.
 #
 # Has no effect on maps with explicit format settings
 image-format: png
 
-# If cwebp or dwebp are not on the PATH, use these settings to provide their full path.  Do not use these settings if the tools are on the PATH
-# For Windows, include .exe
-#
-#cwebpPath: /usr/bin/cwebp
-#dwebpPath: /usr/bin/dwebp
+# Physical terrain tile encoding, independent of the map grid and legacy URLs.
+# webp-lossless applies to new renders and verified background migration.
+tile-storage-format: webp-lossless
+
+# Background maintenance preserves existing map layouts and URLs. Converted
+# files use .png.webp / .jpg.webp and are served with the correct image/webp content type.
+# Originals are deleted only after exact-pixel verification and durable replacement.
+storage-maintenance:
+  enabled: true
+  convert-to-webp: true
+  cleanup-caves: true
+  startup-delay-seconds: 60
+  no-players-duty-percent: 25
+  players-online-duty-percent: 5
+  scan-interval-hours: 24
 
 #  use-generated-textures: if true, use generated textures (same as client); false is static water/lava textures
 #  correct-water-lighting: if true, use corrected water lighting (same as client); false is legacy water (darker)
@@ -426,10 +436,10 @@ maxchunkspertick: 200
 progressloginterval: 100
 # Minimum time between unsolicited manual-render progress lines. 0 disables them.
 # Start/phase/completion notices remain; stats/progress/status queries are immediate.
-render-progress-log-interval-seconds: 60
+render-progress-log-interval-seconds: 300
 # One combined background-task status line per interval (not one per task).
 # 0 disables periodic summaries; warnings/errors and on-demand stats remain.
-background-task-log-interval-minutes: 30
+background-task-log-interval-minutes: 60
 
 # Retire only verified redundant files in known compatible raster layouts.
 # Works during manual renders and storage pauses; pauses for low TPS with players.

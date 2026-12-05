@@ -26,6 +26,9 @@ import java.io.IOException;
 public abstract class DynmapWorld {
     // Render workers retain stable iteration while the server thread refreshes configuration.
     public List<MapType> maps = new java.util.concurrent.CopyOnWriteArrayList<MapType>();
+    List<String> retiredCaveMapNames = List.of();
+    private List<String> retiredCavePrefixes = List.of("ct");
+    public List<String> getRetiredCavePrefixes() { return retiredCavePrefixes; }
     public List<MapTypeState> mapstate = new ArrayList<MapTypeState>();
 
     public UpdateQueue updates = new UpdateQueue();
@@ -110,7 +113,7 @@ public abstract class DynmapWorld {
     }
 
     public void freshenZoomOutFiles() {
-        if (cancelled || (MapManager.mapman != null && MapManager.mapman.storagePauseReason() != null)) return;
+        if (cancelled || (MapManager.mapman != null && MapManager.mapman.zoomOutPaused())) return;
         if (!validateInitialZoomOut()) return;
         MapTypeState.ZoomOutCoord c = new MapTypeState.ZoomOutCoord();
         for (MapTypeState mts : mapstate) {
@@ -124,7 +127,7 @@ public abstract class DynmapWorld {
                 mts.startZoomOutIter();
                 while (mts.nextZoomOutInv(c)) {
                     if(cancelled) return;
-                    if (MapManager.mapman != null && (MapManager.mapman.storagePauseReason() != null || MapManager.mapman.getTPSZoomOutPause())) return;
+                    if (MapManager.mapman != null && MapManager.mapman.zoomOutPaused()) return;
                     work = true;
                     for (int varIdx = 0; varIdx < var.length; varIdx++) {
                         MapStorageTile tile = storage.getTile(this, mt, c.x, c.y, c.zoomlevel, var[varIdx]);
@@ -337,6 +340,9 @@ public abstract class DynmapWorld {
 
     /* Load world configuration from configuration node */
     public boolean loadConfiguration(DynmapCore core, ConfigurationNode worldconfig) {
+        CaveMapSettings.remove(worldconfig);
+        retiredCaveMapNames = List.copyOf(worldconfig.getStrings("retired-cave-map-names", List.of()));
+        retiredCavePrefixes = List.copyOf(worldconfig.getStrings("retired-cave-prefixes", List.of("ct")));
         is_enabled = worldconfig.getBoolean("enabled", false);
         if (!is_enabled) {
             return false;
@@ -374,6 +380,10 @@ public abstract class DynmapWorld {
         Log.verboseinfo("Loading maps of world '" + wname + "'...");
         for(MapType map : worldconfig.<MapType>createInstances("maps", new Class<?>[] { DynmapCore.class }, new Object[] { core })) {
             if(map.getName() != null) {
+                if (map instanceof org.dynmap.hdmap.HDMap hd) {
+                    hd.bindLegacyPngPerspective(core.configuration.getString(
+                        "legacy-png-perspectives/" + getName() + "/" + map.getName(), null));
+                }
                 maps.add(map);
             }
         }
@@ -446,6 +456,8 @@ public abstract class DynmapWorld {
         node.put("name", wname);
         node.put("title", getTitle());
         node.put("enabled", is_enabled);
+        node.put("retired-cave-prefixes", retiredCavePrefixes);
+        if (!retiredCaveMapNames.isEmpty()) node.put("retired-cave-map-names", retiredCaveMapNames);
         node.put("showborder", showborder);
         if(tileupdatedelay > 0) {
             node.put("tileupdatedelay",  tileupdatedelay);
@@ -575,7 +587,7 @@ public abstract class DynmapWorld {
                     boolean repair = repairStore != null && (repaired == null || !repairLayout.equals(repaired.getString("layout","")));
                     if(repair) Log.info("Rebuilding recovered zoom overviews for '"+getName()+"' map '"+state.type.getName()+"' from native tiles; base render progress is retained.");
                     TileScanJournal.run(this, state.type,repair ? "legacy-preview-zoom-repair-v2" : "initial-zoom-validation",tile -> {
-                        if (cancelled) throw new InitialZoomOutScanCancelled();
+                        if (cancelled || MapManager.mapman.zoomOutPaused()) throw new InitialZoomOutScanCancelled();
                         // Also rebuild orphaned overviews whose old preview pixels have
                         // no native children. Normal timestamp validation cannot detect them.
                         if(repair && tile.zoom > 0 && tile.zoom <= levels)

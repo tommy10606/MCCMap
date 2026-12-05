@@ -179,6 +179,10 @@ public class MCCMapPlugin extends JavaPlugin implements DynmapAPI {
      * Server access abstraction class
      */
     public class BukkitServer extends DynmapServerInterface {
+        @Override public void sendRenderProgress(String message) {
+            Bukkit.getConsoleSender().sendMessage(message);
+        }
+
         @Override
         public int getBlockIDAt(String wname, int x, int y, int z) {
             World w = getServer().getWorld(wname);

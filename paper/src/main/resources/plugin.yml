@@ -12,6 +12,7 @@ api-version: '26.3'
 softdepend: [ LuckPerms, SkinsRestorer, WorldEdit, WorldGuard, WorldBorder, Essentials, VentureChat ]
 commands:
   mccmap:
+    aliases: ["mccmap?"]
     description: Controls MCCMap.
     usage: |
            /<command> hide - hides the player from the map.
@@ -41,12 +42,14 @@ commands:
            /<command> purgequeue worldname - Set tile update queue to empty for world 'worldname'
            /<command> purgemap worldname mapname - Delete all the tiles for map 'mapname' of world 'worldname'
            /<command> purgeworld worldname - Delete all the files for world 'worldname'
-           /<command> pause - Show render pause state
-           /<command> pause <all|none|full|update> - Set render pause state
+           /<command> pause - Pause all rendering
+           /<command> pause <all|full|update|none|status> - Select or inspect render pause state
+           /<command> resume - Clear manual render pauses
            /<command> quiet - Stop progress messages from active jobs
            /<command> url - Returns public URL for MCCMap, if published
 
   mccmarker:
+    aliases: ["mccmarker?"]
     description: Manipulate map markers
     usage: |
            /<command> add <label> - add new marker with given label at current location (use double-quotes if spaces needed)
@@ -108,6 +111,7 @@ commands:
            /<command> getlabel id:<id> type:<icon|area|circle|line> - get label for marker with given ID
 
   mccmapconfig:
+    aliases: ["mccmapconfig?"]
     description: List and modify MCCMap configuration
     usage: |
            /<command> worldlist - list all worlds configured (enabled or disabled)
@@ -127,6 +131,7 @@ commands:
            /<command> worldaddlimit worldname limittype:hidden type:round center:<x>/<z> radius:<radius> - Add circular hidden limit
            /<command> worldremovelimit worldname <limit-index> - Remove limit with index <limit-index>
   mccmapexport:
+    aliases: ["mccmapexport?"]
     description: Map export commands
     usage: |
            /<command> shader <shadername> - Export material library for shader <shadername>

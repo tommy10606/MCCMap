@@ -20,6 +20,8 @@ import org.dynmap.utils.MapChunkCache;
  * services.  Platform-specific plugin must supply DynmapCore with an instance of an object implementing this interface.
  */
 public abstract class DynmapServerInterface {
+    public void sendRenderProgress(String message) { org.dynmap.Log.info(message); }
+
     public org.dynmap.utils.Polygon getMapWorldBorder(DynmapWorld world) {return world.getWorldBorder();}
     public org.dynmap.MissingTileCheck.Snapshot getRenderCheckSnapshot(DynmapWorld world) {
         return new org.dynmap.MissingTileCheck.Snapshot(null, java.util.List.of(), world.getWorldBorder());

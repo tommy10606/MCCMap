@@ -1450,6 +1450,11 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
         }
     }
 
+    public Set<String> argumentFields(String subcommand) {
+        if (tabCompletions == null) initTabCompletions();
+        return tabCompletions.getOrDefault(subcommand, Collections.emptyMap()).keySet();
+    }
+
     public List<String> getTabCompletions(DynmapCommandSender sender, String[] args, DynmapCore core) {
         /* Re-parse args - handle doublequotes */
         args = DynmapCore.parseArgs(args, sender, true);
@@ -1523,7 +1528,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             DynmapLocation loc = null;
             if((x == null) && (y == null) && (z == null) && (world == null)) {
                 if(player == null) {
-                    sender.sendMessage("Must be issued by player, or x, y, z, and world parameters are required");
+                    plugin.missingArguments(sender, "mccmarker", args[0], "Must be issued by player, or x, y, z, and world parameters are required");
                     return true;
                 }
                 loc = player.getLocation();
@@ -1537,7 +1542,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
                 }
             }
             else {
-                sender.sendMessage("Must be issued by player, or x, y, z, and world parameters are required");
+                plugin.missingArguments(sender, "mccmarker", args[0], "Must be issued by player, or x, y, z, and world parameters are required");
                 return true;
             }
             /* Fill in defaults for missing parameters */
@@ -1589,7 +1594,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             }
         }
         else {
-            sender.sendMessage("Marker label required");
+            plugin.missingArguments(sender, "mccmarker", args[0], "Marker label required");
         }
         return true;
     }
@@ -1607,7 +1612,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             label = parms.get(ARG_LABEL);
             setid = parms.get(ARG_SET);
             if((id == null) && (label == null)) {
-                sender.sendMessage("<label> or id:<marker-id> required");
+                plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<marker-id> required");
                 return true;
             }
             if(setid == null) {
@@ -1638,7 +1643,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             sender.sendMessage("Updated location of marker id:" + marker.getMarkerID() + " (" + marker.getLabel() + ")");
         }
         else {
-            sender.sendMessage("<label> or id:<marker-id> required");
+            plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<marker-id> required");
         }
         return true;
     }
@@ -1697,7 +1702,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             }
 
             if((id == null) && (label == null)) {
-                sender.sendMessage("<label> or id:<marker-id> required");
+                plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<marker-id> required");
                 return true;
             }
             if(setid == null) {
@@ -1758,7 +1763,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             sender.sendMessage("Updated marker id:" + marker.getMarkerID() + " (" + marker.getLabel() + ")");
         }
         else {
-            sender.sendMessage("<label> or id:<marker-id> required");
+            plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<marker-id> required");
         }
         return true;
     }
@@ -1773,7 +1778,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             label = parms.get(ARG_LABEL);
             setid = parms.get(ARG_SET);
             if((id == null) && (label == null)) {
-                sender.sendMessage("<label> or id:<marker-id> required");
+                plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<marker-id> required");
                 return true;
             }
             if(setid == null) {
@@ -1803,7 +1808,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             sender.sendMessage("Deleted marker id:" + marker.getMarkerID() + " (" + marker.getLabel() + ")");
         }
         else {
-            sender.sendMessage("<label> or id:<marker-id> required");
+            plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<marker-id> required");
         }
         return true;
     }
@@ -1870,7 +1875,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
                 deficon = MarkerIcon.DEFAULT;
             }
             if((id == null) && (label == null)) {
-                sender.sendMessage("<label> or id:<marker-id> required");
+                plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<marker-id> required");
                 return true;
             }
             if(label == null)
@@ -1931,7 +1936,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             }
         }
         else {
-            sender.sendMessage("<label> or id:<set-id> required");
+            plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<set-id> required");
         }
         return true;
     }
@@ -1950,7 +1955,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             maxzoom = parms.get(ARG_MAXZOOM);
             deficon = parms.get(ARG_DEFICON);
             if((id == null) && (label == null)) {
-                sender.sendMessage("<label> or id:<set-id> required");
+                plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<set-id> required");
                 return true;
             }
             MarkerSet set = null;
@@ -2026,7 +2031,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             sender.sendMessage("Set '" + set.getMarkerSetID() + "' updated");
         }
         else {
-            sender.sendMessage("<label> or id:<set-id> required");
+            plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<set-id> required");
         }
         return true;
     }
@@ -2040,7 +2045,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             id = parms.get(ARG_ID);
             label = parms.get(ARG_LABEL);
             if((id == null) && (label == null)) {
-                sender.sendMessage("<label> or id:<set-id> required");
+                plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<set-id> required");
                 return true;
             }
             if(id != null) {
@@ -2069,7 +2074,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             sender.sendMessage("Deleted set");
         }
         else {
-            sender.sendMessage("<label> or id:<set-id> required");
+            plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<set-id> required");
         }
         return true;
     }
@@ -2111,11 +2116,11 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             file = parms.get(ARG_FILE);
             label = parms.get(ARG_LABEL);
             if(id == null) {
-                sender.sendMessage("id:<icon-id> required");
+                plugin.missingArguments(sender, "mccmarker", args[0], "id:<icon-id> required");
                 return true;
             }
             if(file == null) {
-                sender.sendMessage("file:\"filename\" required");
+                plugin.missingArguments(sender, "mccmarker", args[0], "file:\"filename\" required");
                 return true;
             }
             if (!validateImportFile(file)) {
@@ -2148,7 +2153,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             }
         }
         else {
-            sender.sendMessage("id:<icon-id> and file:\"filename\" required");
+            plugin.missingArguments(sender, "mccmarker", args[0], "id:<icon-id> and file:\"filename\" required");
         }
         return true;
     }
@@ -2165,7 +2170,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             newlabel = parms.get(ARG_NEWLABEL);
             file = parms.get(ARG_FILE);
             if((id == null) && (label == null)) {
-                sender.sendMessage("<label> or id:<icon-id> required");
+                plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<icon-id> required");
                 return true;
             }
             MarkerIcon ico = null;
@@ -2209,7 +2214,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             sender.sendMessage("Icon '" + ico.getMarkerIconID() + "' updated");
         }
         else {
-            sender.sendMessage("<label> or id:<icon-id> required");
+            plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<icon-id> required");
         }
         return true;
     }
@@ -2223,7 +2228,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             id = parms.get(ARG_ID);
             label = parms.get(ARG_LABEL);
             if((id == null) && (label == null)) {
-                sender.sendMessage("<label> or id:<icon-id> required");
+                plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<icon-id> required");
                 return true;
             }
             if(id != null) {
@@ -2252,7 +2257,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             sender.sendMessage("Deleted marker icon");
         }
         else {
-            sender.sendMessage("<label> or id:<icon-id> required");
+            plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<icon-id> required");
         }
         return true;
     }
@@ -2270,11 +2275,15 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
         }
         List<DynmapLocation> ll = api.pointaccum.get(id); /* Find list */
 
+        if (args.length == 2 || args.length == 3) {
+            plugin.missingArguments(sender, "mccmarker", args[0], "Supply x, y and z together.");
+            return true;
+        }
         if(args.length > 3) {   /* Enough for coord */
             String w = null;
             if(args.length == 4) {  /* No world */
                 if(ll == null) {    /* No points?  Error */
-                    sender.sendMessage("First added corner needs world ID after coordinates");
+                    plugin.missingArguments(sender, "mccmarker", args[0], "First added corner needs world ID after coordinates");
                     return true;
                 }
                 else {
@@ -2296,7 +2305,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             }
         }
         if(loc == null) {
-            sender.sendMessage("Console must supply corner coordinates: <x> <y> <z> <world>");
+            plugin.missingArguments(sender, "mccmarker", args[0], "Console must supply corner coordinates: <x> <y> <z> <world>");
             return true;
         }
         if(ll == null) {
@@ -2445,7 +2454,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             label = parms.get(ARG_LABEL);
             setid = parms.get(ARG_SET);
             if((id == null) && (label == null)) {
-                sender.sendMessage("<label> or id:<area-id> required");
+                plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<area-id> required");
                 return true;
             }
             if(setid == null) {
@@ -2475,7 +2484,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             sender.sendMessage("Deleted area id:" + marker.getMarkerID() + " (" + marker.getLabel() + ")");
         }
         else {
-            sender.sendMessage("<label> or id:<area-id> required");
+            plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<area-id> required");
         }
         return true;
     }
@@ -2491,7 +2500,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             markup = parms.get(ARG_MARKUP);
             setid = parms.get(ARG_SET);
             if((id == null) && (label == null)) {
-                sender.sendMessage("<label> or id:<area-id> required");
+                plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<area-id> required");
                 return true;
             }
             if(setid == null) {
@@ -2538,7 +2547,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             sender.sendMessage("Updated area id:" + marker.getMarkerID() + " (" + marker.getLabel() + ")");
         }
         else {
-            sender.sendMessage("<label> or id:<area-id> required");
+            plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<area-id> required");
         }
         return true;
     }
@@ -2656,7 +2665,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             label = parms.get(ARG_LABEL);
             setid = parms.get(ARG_SET);
             if((id == null) && (label == null)) {
-                sender.sendMessage("<label> or id:<line-id> required");
+                plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<line-id> required");
                 return true;
             }
             if(setid == null) {
@@ -2686,7 +2695,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             sender.sendMessage("Deleted poly-line id:" + marker.getMarkerID() + " (" + marker.getLabel() + ")");
         }
         else {
-            sender.sendMessage("<label> or id:<line-id> required");
+            plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<line-id> required");
         }
         return true;
     }
@@ -2701,7 +2710,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             markup = parms.get(ARG_MARKUP);
             setid = parms.get(ARG_SET);
             if((id == null) && (label == null)) {
-                sender.sendMessage("<label> or id:<line-id> required");
+                plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<line-id> required");
                 return true;
             }
             if(setid == null) {
@@ -2748,7 +2757,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             sender.sendMessage("Updated line id:" + marker.getMarkerID() + " (" + marker.getLabel() + ")");
         }
         else {
-            sender.sendMessage("<label> or id:<line-id> required");
+            plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<line-id> required");
         }
 
         return true;
@@ -2778,7 +2787,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
         DynmapLocation loc = null;
         if((x == null) && (y == null) && (z == null) && (world == null)) {
             if(player == null) {
-                sender.sendMessage("Must be issued by player, or x, y, z, and world parameters are required");
+                plugin.missingArguments(sender, "mccmarker", args[0], "Must be issued by player, or x, y, z, and world parameters are required");
                 return true;
             }
             loc = player.getLocation();
@@ -2792,7 +2801,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             }
         }
         else {
-            sender.sendMessage("Must be issued by player, or x, y, z, and world parameters are required");
+            plugin.missingArguments(sender, "mccmarker", args[0], "Must be issued by player, or x, y, z, and world parameters are required");
             return true;
         }
         /* Fill in defaults for missing parameters */
@@ -2883,7 +2892,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             label = parms.get(ARG_LABEL);
             setid = parms.get(ARG_SET);
             if((id == null) && (label == null)) {
-                sender.sendMessage("<label> or id:<circle-id> required");
+                plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<circle-id> required");
                 return true;
             }
             if(setid == null) {
@@ -2913,7 +2922,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             sender.sendMessage("Deleted circle id:" + marker.getMarkerID() + " (" + marker.getLabel() + ")");
         }
         else {
-            sender.sendMessage("<label> or id:<circle-id> required");
+            plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<circle-id> required");
         }
         return true;
     }
@@ -2928,7 +2937,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             markup = parms.get(ARG_MARKUP);
             setid = parms.get(ARG_SET);
             if((id == null) && (label == null)) {
-                sender.sendMessage("<label> or id:<area-id> required");
+                plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<area-id> required");
                 return true;
             }
             if(setid == null) {
@@ -2975,19 +2984,19 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             sender.sendMessage("Updated circle id:" + marker.getMarkerID() + " (" + marker.getLabel() + ")");
         }
         else {
-            sender.sendMessage("<label> or id:<circle-id> required");
+            plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<circle-id> required");
         }
         return true;
     }
 
-    private static MarkerDescription findMarkerDescription(DynmapCommandSender sender, Map<String, String> parms) {
+    private static MarkerDescription findMarkerDescription(DynmapCommandSender sender, Map<String, String> parms, String subcommand) {
         MarkerDescription md = null;
         String id, setid, label, type;
         id = parms.get(ARG_ID);
         label = parms.get(ARG_LABEL);
         setid = parms.get(ARG_SET);
         if((id == null) && (label == null)) {
-            sender.sendMessage("<label> or id:<area-id> required");
+            api.core.missingArguments(sender, "mccmarker", subcommand, "Supply a marker label or ID.");
             return null;
         }
         type = parms.get(ARG_TYPE);
@@ -3053,7 +3062,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             Map<String,String> parms = parseArgs(args, sender);
             if(parms == null) return true;
 
-            MarkerDescription md = findMarkerDescription(sender, parms);
+            MarkerDescription md = findMarkerDescription(sender, parms, args[0]);
             if (md == null) {
                 return true;
             }
@@ -3066,7 +3075,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             }
         }
         else {
-            sender.sendMessage("<label> or id:<id> required");
+            plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<id> required");
         }
         return true;
     }
@@ -3077,7 +3086,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             Map<String,String> parms = parseArgs(args, sender);
             if(parms == null) return true;
 
-            MarkerDescription md = findMarkerDescription(sender, parms);
+            MarkerDescription md = findMarkerDescription(sender, parms, args[0]);
             if (md == null) {
                 return true;
             }
@@ -3085,7 +3094,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             sender.sendMessage("Description cleared");
         }
         else {
-            sender.sendMessage("<label> or id:<id> required");
+            plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<id> required");
         }
         return true;
     }
@@ -3096,13 +3105,13 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             Map<String,String> parms = parseArgs(args, sender);
             if(parms == null) return true;
 
-            MarkerDescription md = findMarkerDescription(sender, parms);
+            MarkerDescription md = findMarkerDescription(sender, parms, args[0]);
             if (md == null) {
                 return true;
             }
             String desc = parms.get(ARG_DESC);
             if (desc == null) {
-                sender.sendMessage("Error: no 'desc:' parameter");
+                plugin.missingArguments(sender, "mccmarker", args[0], "Error: no 'desc:' parameter");
                 return true;
             }
             String d = md.getDescription();
@@ -3117,7 +3126,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             sender.sendMessage(md.getDescription());
         }
         else {
-            sender.sendMessage("<label> or id:<id> required");
+            plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<id> required");
         }
         return true;
     }
@@ -3128,7 +3137,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             Map<String,String> parms = parseArgs(args, sender);
             if(parms == null) return true;
 
-            MarkerDescription md = findMarkerDescription(sender, parms);
+            MarkerDescription md = findMarkerDescription(sender, parms, args[0]);
             if (md == null) {
                 return true;
             }
@@ -3141,7 +3150,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             }
         }
         else {
-            sender.sendMessage("<label> or id:<id> required");
+            plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<id> required");
         }
         return true;
     }
@@ -3158,13 +3167,13 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             Map<String,String> parms = parseArgs(args, sender);
             if(parms == null) return true;
 
-            MarkerDescription md = findMarkerDescription(sender, parms);
+            MarkerDescription md = findMarkerDescription(sender, parms, args[0]);
             if (md == null) {
                 return true;
             }
             String f = parms.get(ARG_FILE);
             if (f == null) {
-                sender.sendMessage("file:\"filename\" required");
+                plugin.missingArguments(sender, "mccmarker", args[0], "file:\"filename\" required");
                 return true;
             }
             if (!validateImportFile(f)) {
@@ -3198,7 +3207,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             sender.sendMessage("Description imported from '" + f + "'");
         }
         else {
-            sender.sendMessage("<label> or id:<id> required");
+            plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<id> required");
         }
         return true;
     }
@@ -3209,13 +3218,13 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             Map<String,String> parms = parseArgs(args, sender);
             if(parms == null) return true;
 
-            MarkerDescription md = findMarkerDescription(sender, parms);
+            MarkerDescription md = findMarkerDescription(sender, parms, args[0]);
             if (md == null) {
                 return true;
             }
             String f = parms.get(ARG_FILE);
             if (f == null) {
-                sender.sendMessage("file:\"filename\" required");
+                plugin.missingArguments(sender, "mccmarker", args[0], "file:\"filename\" required");
                 return true;
             }
             if (!validateImportFile(f)) {
@@ -3249,7 +3258,7 @@ public class MarkerAPIImpl implements MarkerAPI, Event.Listener<DynmapWorld> {
             sender.sendMessage("Label with markup imported from '" + f + "'");
         }
         else {
-            sender.sendMessage("<label> or id:<id> required");
+            plugin.missingArguments(sender, "mccmarker", args[0], "<label> or id:<id> required");
         }
         return true;
     }

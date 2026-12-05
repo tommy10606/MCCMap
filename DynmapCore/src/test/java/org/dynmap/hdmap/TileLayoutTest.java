@@ -71,6 +71,22 @@ class TileLayoutTest {
             assertTrue(current.getTilePreviewSources().contains(new MapType.TilePreviewSource("flat",-1,MapType.ImageEncoding.PNG)));
             assertTrue(current.getTilePreviewSources().contains(new MapType.TilePreviewSource("flat",1,MapType.ImageEncoding.JPG)));
             var reloaded=new HDMap(core,current.saveConfiguration());assertEquals(current.getPrefix(),reloaded.getPrefix());assertEquals(current.getTilePreviewSources(),reloaded.getTilePreviewSources());
+            // Older saved mappings sometimes assigned the 16 px/block flat PNGs to the 8 px/block grid.
+            var persisted = current.saveConfiguration();
+            persisted.put("raster-preview-sources", persisted.getNodes("raster-preview-sources").stream()
+                .map(node -> new java.util.LinkedHashMap<>(node.entries)).toList());
+            for (var item : persisted.getNodes("raster-preview-sources"))
+                if ("flat".equals(item.getString("prefix","")) && "PNG".equals(item.getString("encoding","")))
+                    item.put("scale-shift",0);
+            var corrected = new HDMap(core,persisted);
+            var wrong = new MapType.TilePreviewSource("flat",0,MapType.ImageEncoding.PNG);
+            assertTrue(corrected.getTilePreviewSources().contains(wrong));
+            corrected.bindLegacyPngPerspective(high.getName());
+            assertFalse(corrected.getTilePreviewSources().contains(wrong));
+            assertEquals(current.getTilePreviewSources(),corrected.getTilePreviewSources());
+            assertEquals(current.getPrefix(),corrected.getPrefix());
+            corrected.bindLegacyPngPerspective("unknown");
+            assertFalse(corrected.getTilePreviewSources().stream().anyMatch(s -> s.prefix().equals("flat") && s.encoding()==MapType.ImageEncoding.PNG));
             assertEquals(-1,TileLayout.signedCompatibleShift(high,medium));assertEquals(Integer.MIN_VALUE,TileLayout.signedCompatibleShift(high,perspective("iso_S_30_hires",16,30)));
         } finally {MapManager.mapman=previous;}
     }

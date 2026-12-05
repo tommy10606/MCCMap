@@ -39,18 +39,15 @@ public class DynmapMapCommands {
         String[] booleanValue = new String[]{"true", "false"};
         String[] hideStyles = Arrays.stream(HiddenChunkStyle.values()).map(HiddenChunkStyle::getValue)
                 .toArray(String[]::new);
-        String[] perspectives = MapManager.mapman.hdmapman.perspectives.keySet().toArray(new String[0]);
-        String[] shaders = MapManager.mapman.hdmapman.shaders.keySet().toArray(new String[0]);
-        String[] lightings = MapManager.mapman.hdmapman.lightings.keySet().toArray(new String[0]);
         String[] imageFormats = Arrays.stream(MapType.ImageFormat.values())
                 .map(MapType.ImageFormat::getID).toArray(String[]::new);
 
         Supplier<String[]> emptySupplier = () -> emptyValue;
         Supplier<String[]> booleanSupplier = () -> booleanValue;
         Supplier<String[]> hideStyleSupplier = () -> hideStyles;
-        Supplier<String[]> perspectiveSupplier = () -> perspectives;
-        Supplier<String[]> shaderSupplier = () -> shaders;
-        Supplier<String[]> lightingSupplier = () -> lightings;
+        Supplier<String[]> perspectiveSupplier = () -> MapManager.mapman.hdmapman.perspectives.keySet().toArray(new String[0]);
+        Supplier<String[]> shaderSupplier = () -> MapManager.mapman.hdmapman.shaders.keySet().toArray(new String[0]);
+        Supplier<String[]> lightingSupplier = () -> MapManager.mapman.hdmapman.lightings.keySet().toArray(new String[0]);
         Supplier<String[]> imageFormatSupplier = () -> imageFormats;
 
         //Arguments for /mccmapconfig worldset
@@ -96,7 +93,8 @@ public class DynmapMapCommands {
         tabCompletions = new HashMap<>();
         tabCompletions.put("worldaddlimit", worldAddLimitArgs);
         tabCompletions.put("worldset", worldSetArgs);
-        tabCompletions.put("mapset", mapSetArgs); //Also used for mapadd
+        tabCompletions.put("mapset", mapSetArgs);
+        tabCompletions.put("mapadd", mapSetArgs);
     }
 
     private boolean checkIfActive(DynmapCore core, DynmapCommandSender sender) {
@@ -110,7 +108,7 @@ public class DynmapMapCommands {
     public boolean processCommand(DynmapCommandSender sender, String cmd, String commandLabel, String[] args, DynmapCore core) {
         /* Re-parse args - handle doublequotes */
         args = DynmapCore.parseArgs(args, sender);
-        if (args.length < 1)
+        if (args == null || args.length < 1)
             return false;
         cmd = args[0];
         boolean rslt = false;
@@ -166,9 +164,14 @@ public class DynmapMapCommands {
             rslt = handleMapSet(sender, args, core, true);
         }
         if (edit && rslt) {
-            sender.sendMessage("If you are done editing map data, run '/mccmap pause none' to resume rendering");
+            sender.sendMessage("If you are done editing map data, run '/mccmap resume' to resume rendering");
         }
         return rslt;
+    }
+
+    public Set<String> argumentFields(String subcommand) {
+        if (tabCompletions == null) initTabCompletions();
+        return tabCompletions.getOrDefault(subcommand, Collections.emptyMap()).keySet();
     }
 
     public List<String> getTabCompletions(DynmapCommandSender sender, String[] args, DynmapCore core) {
@@ -288,7 +291,7 @@ public class DynmapMapCommands {
         if(!core.checkPlayerPermission(sender, "mccmapconfig.worldlist"))
             return true;
         if(args.length < 2) {
-            sender.sendMessage("World ID required");
+            core.missingArguments(sender, "mccmapconfig", args[0], "World ID required.");
             return true;
         }
         String world_id = args[1];
@@ -334,7 +337,7 @@ public class DynmapMapCommands {
         if(!core.checkPlayerPermission(sender, "mccmapconfig.worldset"))
             return true;
         if(args.length < 2) {
-            sender.sendMessage("World ID required");
+            core.missingArguments(sender, "mccmapconfig", args[0], "World ID required.");
             return true;
         }
         /* Test if render active - quit if so */
@@ -457,12 +460,13 @@ public class DynmapMapCommands {
             w.hiddenchunkstyle = style;
             updated = true;
         }
-        // Apply update
-        if (updated) {
-            core.updateWorldConfig(w);
-            sender.sendMessage("Refreshing configuration for world " + world_id);
-            core.refreshWorld(world_id);
+        if (!updated) {
+            core.missingArguments(sender, "mccmapconfig", args[0], "Supply both corners, a round center and radius, or a style.");
+            return true;
         }
+        core.updateWorldConfig(w);
+        sender.sendMessage("Refreshing configuration for world " + world_id);
+        core.refreshWorld(world_id);
         return true;
     }
 
@@ -470,7 +474,7 @@ public class DynmapMapCommands {
         if(!core.checkPlayerPermission(sender, "mccmapconfig.worldset"))
             return true;
         if(args.length < 3) {
-            sender.sendMessage("World ID and limit index required");
+            core.missingArguments(sender, "mccmapconfig", args[0], "World ID and limit index required.");
             return true;
         }
         /* Test if render active - quit if so */
@@ -517,8 +521,15 @@ public class DynmapMapCommands {
         if(!core.checkPlayerPermission(sender, "mccmapconfig.worldset"))
             return true;
         if(args.length < 3) {
-            sender.sendMessage("World name and setting:newvalue required");
+            core.missingArguments(sender, "mccmapconfig", args[0], args.length == 2 ? "Supply at least one setting:value pair." : "Supply a world and a setting:value pair.");
             return true;
+        }
+        for (int i = 2; i < args.length; i++) {
+            int colon = args[i].indexOf(':');
+            if (colon < 0 || colon == args[i].length() - 1) {
+                core.missingArguments(sender, "mccmapconfig", args[0], "Supply a setting:value pair for " + args[i] + ".");
+                return true;
+            }
         }
         String wname = args[1]; /* Get world name */
         /* Test if render active - quit if so */
@@ -666,7 +677,7 @@ public class DynmapMapCommands {
         if(!core.checkPlayerPermission(sender, "mccmapconfig.maplist"))
             return true;
         if(args.length < 2) {
-            sender.sendMessage("World name is required");
+            core.missingArguments(sender, "mccmapconfig", args[0], "World name is required.");
             return true;
         }
         String wname = args[1]; /* Get world name */
@@ -684,7 +695,7 @@ public class DynmapMapCommands {
                 sb.append("map ").append(mt.getName()).append(": prefix=").append(hdmt.getPrefix()).append(", title=").append(hdmt.getTitle());
                 sb.append(", perspective=").append(hdmt.getPerspective().getName()).append(", shader=").append(hdmt.getShader().getName());
                 sb.append(", lighting=").append(hdmt.getLighting().getName()).append(", mapzoomin=").append(hdmt.getMapZoomIn()).append(", mapzoomout=").append(hdmt.getMapZoomOutLevels());
-                sb.append(", img-format=").append(hdmt.getImageFormatSetting()).append(", icon=").append(hdmt.getIcon());
+                sb.append(", img-format=").append(hdmt.getImageFormatSetting()).append(", storage-format=").append(core.configuration.getString("tile-storage-format","configured")).append(", icon=").append(hdmt.getIcon());
                 sb.append(", append-to-world=").append(hdmt.getAppendToWorld()).append(", boostzoom=").append(hdmt.getBoostZoom());
                 sb.append(", tilescale=").append(hdmt.getTileScale()).append(", readonly=").append(hdmt.isReadOnly());
                 if(hdmt.tileupdatedelay > 0) {
@@ -700,12 +711,12 @@ public class DynmapMapCommands {
     private boolean handleMapDelete(DynmapCommandSender sender, String[] args, DynmapCore core) {
         if(!core.checkPlayerPermission(sender, "mccmapconfig.mapdelete"))
             return true;
+        if(args.length < 2) {
+            core.missingArguments(sender, "mccmapconfig", args[0], "World:map name required.");
+            return true;
+        }
         if (checkIfActive(core, sender)) {
             return false;
-        }
-        if(args.length < 2) {
-            sender.sendMessage("World:map name required");
-            return true;
         }
         for(int i = 1; i < args.length; i++) {
             String world_map_name = args[i];
@@ -745,12 +756,12 @@ public class DynmapMapCommands {
     private boolean handleWorldReset(DynmapCommandSender sender, String[] args, DynmapCore core) {
         if(!core.checkPlayerPermission(sender, "mccmapconfig.worldreset"))
             return true;
+        if(args.length < 2) {
+            core.missingArguments(sender, "mccmapconfig", args[0], "World name required.");
+            return true;
+        }
         if (checkIfActive(core, sender)) {
             return false;
-        }
-        if(args.length < 2) {
-            sender.sendMessage("World name required");
-            return true;
         }
         String wname = args[1]; /* Get world name */
 
@@ -786,12 +797,13 @@ public class DynmapMapCommands {
     private boolean handleMapSet(DynmapCommandSender sender, String[] args, DynmapCore core, boolean isnew) {
         if(!core.checkPlayerPermission(sender, isnew?"mccmapconfig.mapadd":"mccmapconfig.mapset"))
             return true;
+        if (args.length < (isnew ? 2 : 3)) {
+            core.missingArguments(sender, "mccmapconfig", args[0],
+                isnew ? "Supply world:map." : "Supply world:map and a setting:value pair.");
+            return true;
+        }
         if (checkIfActive(core, sender)) {
             return false;
-        }
-        if(args.length < 2) {
-            sender.sendMessage("World:map name required");
-            return true;
         }
         String world_map_name = args[1];
         String[] tok = world_map_name.split(":");

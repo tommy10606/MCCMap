@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Set;
 
 import org.dynmap.DynmapCore;
 import org.dynmap.DynmapWorld;
@@ -33,6 +34,8 @@ public class FileTreeMapStorage extends MapStorage {
     private final java.util.concurrent.locks.ReentrantReadWriteLock cleanupMutation=new java.util.concurrent.locks.ReentrantReadWriteLock();
     private final java.util.concurrent.atomic.AtomicLong cleanupEpoch=new java.util.concurrent.atomic.AtomicLong();
     private static final int MAX_WRITE_RETRIES = 6;
+    private final java.util.concurrent.atomic.AtomicBoolean codecFailureWarned=new java.util.concurrent.atomic.AtomicBoolean();
+    private MapType.ImageFormat displayFormat(){return core.configuration.getString("tile-storage-format","configured").equals("webp-lossless")?MapType.ImageFormat.FORMAT_WEBPL:MapType.ImageFormat.FORMAT_PNG;}
     private static final Charset UTF8 = Charset.forName("UTF-8");
 
     // Configured storage roots may themselves be links; never follow links below that boundary.
@@ -93,7 +96,11 @@ public class FileTreeMapStorage extends MapStorage {
         private File getTileFile() {
             // A previous format can belong to a different projection/resolution.
             // Never present those pixels under the current map's coordinates.
-            return getTileFile(map.getImageFormat().getEncoding());
+            File original=getTileFile(map.getImageFormat().getEncoding());
+            // The original suffix identifies the source grid when older PNG/JPEG layouts coexist.
+            File compressed=new File(original.getPath()+".webp");
+            return map.getImageFormat().getEncoding()!=ImageEncoding.WEBP && !original.exists()
+                && safePath(compressed) && compressed.isFile() ? compressed : original;
         }
         private List<File> getTileFilesAltFormats() {
             ImageEncoding fmt = map.getImageFormat().getEncoding();
@@ -105,6 +112,7 @@ public class FileTreeMapStorage extends MapStorage {
                 }
             }
 
+            if(fmt!=ImageEncoding.WEBP) files.add(new File(getTileFile(fmt).getPath()+".webp"));
             return files;
         }
         @Override
@@ -120,14 +128,15 @@ public class FileTreeMapStorage extends MapStorage {
 
         @Override
         public boolean matchesHashCode(long hash) {
-            File ff = getTileFile(map.getImageFormat().getEncoding());
+            File ff = getTileFile();
             return safePath(ff) && ff.isFile() && ff.canRead() && (hash == hashmap.getImageHashCode(world.getName() + "." + map.getPrefix(), x, y));
         }
 
         @Override
         public TileRead read() {
             ImageEncoding fmt = map.getImageFormat().getEncoding();
-            File ff = getTileFile(fmt);
+            File ff = getTileFile();
+            if(ff.getName().endsWith(".png.webp")||ff.getName().endsWith(".jpg.webp"))fmt=ImageEncoding.WEBP;
             byte[] buf = readFile(ff, 32 * 1024 * 1024);
             if (buf != null) {
                 TileRead tr = new TileRead();
@@ -161,6 +170,7 @@ public class FileTreeMapStorage extends MapStorage {
                         String zoomPrefix=source.zoom()==0?"":"z".repeat(source.zoom())+"_";
                         File old=new File(baseTileDir,world.getName()+"/"+legacy+var.variantSuffix+"/"+(source.x()>>5)+"_"+(source.y()>>5)+"/"+zoomPrefix+source.x()+"_"+source.y()+"."+extension);
                         byte[] data=readFile(old,32*1024*1024);
+                        if(data==null&&(encoding==ImageEncoding.PNG||encoding==ImageEncoding.JPG)){old=new File(old.getPath()+".webp");data=readFile(old,32*1024*1024);}
                         if(data!=null)modified[0]=Math.max(modified[0],old.lastModified());
                         return data;
                     });
@@ -173,9 +183,9 @@ public class FileTreeMapStorage extends MapStorage {
                     }
                 }
                 if(image==null)return null;
-                var encoded=ImageIOManager.imageIOEncode(image,MapType.ImageFormat.FORMAT_PNG);
+                var encoded=ImageIOManager.imageIOEncode(image,displayFormat());
                 if(encoded==null)return null;
-                var result=new TileRead();result.image=new BufferInputStream(encoded.buf,encoded.len);result.format=ImageEncoding.PNG;
+                var result=new TileRead();result.image=new BufferInputStream(encoded.buf,encoded.len);result.format=displayFormat().getEncoding();
                 var checksum=new java.util.zip.CRC32();checksum.update(encoded.buf,0,encoded.len);result.hashCode=checksum.getValue();
                 result.lastModified=modified[0];return result;
             }catch(IOException|RuntimeException invalid){return null;}
@@ -184,7 +194,7 @@ public class FileTreeMapStorage extends MapStorage {
 
         /** A partially generated overview is not proof that its whole area was rendered. */
         private TileRead mergeLegacyOverview(TileRead current) {
-            if (current.format != ImageEncoding.PNG) return current;
+            if (current.format != ImageEncoding.PNG && current.format != ImageEncoding.WEBP) return current;
             boolean available=false;
             for(var source:map.getTilePreviewSources()) {
                 File root=new File(baseTileDir,world.getName()+"/"+source.prefix()+var.variantSuffix);
@@ -208,10 +218,10 @@ public class FileTreeMapStorage extends MapStorage {
                 var graphics = background.createGraphics();
                 try { graphics.drawImage(foreground, 0, 0, null); }
                 finally { graphics.dispose(); }
-                var encoded = ImageIOManager.imageIOEncode(background, MapType.ImageFormat.FORMAT_PNG);
+                var encoded = ImageIOManager.imageIOEncode(background, displayFormat());
                 if (encoded == null) return current;
                 var result = new TileRead(); result.image = new BufferInputStream(encoded.buf, encoded.len);
-                result.format = ImageEncoding.PNG; result.lastModified = Math.max(current.lastModified, legacy.lastModified);
+                result.format = displayFormat().getEncoding(); result.lastModified = Math.max(current.lastModified, legacy.lastModified);
                 var checksum = new java.util.zip.CRC32(); checksum.update(encoded.buf, 0, encoded.len); result.hashCode = checksum.getValue();
                 return result;
             } catch (IOException | RuntimeException invalid) { return current; }
@@ -238,6 +248,19 @@ public class FileTreeMapStorage extends MapStorage {
                     world.enqueueZoomOutUpdate(this);
                 }
                 return true;
+            }
+            if (core.configuration.getString("tile-storage-format","configured").equals("webp-lossless")
+                && map.getImageFormat().getEncoding()!=ImageEncoding.WEBP) {
+                try {
+                    byte[] converted=org.dynmap.utils.WebpCodec.lossless(java.util.Arrays.copyOf(encImage.buf,encImage.len));
+                    var encoded=new BufferOutputStream();encoded.write(converted);encImage=encoded;
+                    File original=ff;ff=new File(original.getPath()+".webp");
+                    ffalt.remove(ff);ffalt.add(original);
+                }catch(IOException failure){
+                    if(codecFailureWarned.compareAndSet(false,true))Log.warning("Lossless WebP tile encoding failed; existing tile retained");
+                    var state=world.getMapState(map);if(state!=null){if(zoom==0)state.invalidateTile(x,y);else state.setZoomOutInv(x,y,zoom-1);}
+                    return false;
+                }
             }
             if (ffpar.exists() == false) {
                 ffpar.mkdirs();
@@ -272,6 +295,7 @@ public class FileTreeMapStorage extends MapStorage {
                 String extension=encoding==ImageEncoding.PNG?"png":"jpg";
                 for(var source:LegacyTilePreview.sources(x,y,0,shift)) {
                     File old=new File(baseTileDir,world.getName()+"/"+legacy+var.variantSuffix+"/"+(source.x()>>5)+"_"+(source.y()>>5)+"/"+source.x()+"_"+source.y()+"."+extension);
+                    if(!old.exists()&&(encoding==ImageEncoding.PNG||encoding==ImageEncoding.JPG))old=new File(old.getPath()+".webp");
                     if(!safePath(old)||!java.nio.file.Files.isRegularFile(old.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS))continue;
                     double left=factor*source.x(),top=factor*((long)source.y()+1);
                     boolean complete=true;
@@ -361,8 +385,8 @@ public class FileTreeMapStorage extends MapStorage {
             if(!safePath(root))throw new IOException("Unsafe tile scan root");
             java.nio.file.Path path=cursor.files.next(root.toPath());
             if(path==null){synchronized(cursor){cursor.variant++;cursor.files=new org.dynmap.utils.ScanCursor();}continue;}
-            var match=java.util.regex.Pattern.compile("(?:(z{1,30})_)?(-?[0-9]+)_(-?[0-9]+)[.](png|jpg|webp)").matcher(path.getFileName().toString());
-            if(match.matches()&&match.group(4).equals(map.getImageFormat().getFileExt())) {
+            var match=java.util.regex.Pattern.compile("(?:(z{1,30})_)?(-?[0-9]+)_(-?[0-9]+)[.]((?:png|jpg)(?:[.]webp)?|webp)").matcher(path.getFileName().toString());
+            if(match.matches()&&(match.group(4).replace(".webp", "").equals(map.getImageFormat().getFileExt()) || match.group(4).equals(map.getImageFormat().getFileExt()))) {
                 try {
                     int x=Integer.parseInt(match.group(2)),y=Integer.parseInt(match.group(3)),zoom=match.group(1)==null?0:match.group(1).length();
                     var tile=new StorageTile(world,map,x,y,zoom,variant);
@@ -397,6 +421,15 @@ public class FileTreeMapStorage extends MapStorage {
         if(!tile.getReadLock(1))return false;
         try {
             byte[] data=readFile(tile.getTileFile(),32*1024*1024);if(data==null)return false;
+            if(tile.getTileFile().getName().endsWith(".png.webp")) {
+                var image=org.dynmap.utils.WebpCodec.decode(data,null);
+                try {
+                    if(image.getWidth()!=128||image.getHeight()!=128)return false;
+                    if(check.zoom()>0)for(int py=check.top();py<check.bottom();py++)for(int px=check.left();px<check.right();px++)
+                        if((image.getRGB(px,py)>>>24)!=255)return false;
+                    return true;
+                }finally{image.flush();}
+            }
             try(var input=javax.imageio.ImageIO.createImageInputStream(new java.io.ByteArrayInputStream(data))) {
                 var readers=javax.imageio.ImageIO.getImageReaders(input);if(!readers.hasNext())return false;
                 var reader=readers.next();
@@ -432,9 +465,9 @@ public class FileTreeMapStorage extends MapStorage {
             if(path==null){cursor.variant++;cursor.files=new org.dynmap.utils.ScanCursor();cursor.candidate=null;continue;}
             if(cursor.candidate==null) {
                 work++;cursor.examined++;
-                var match=java.util.regex.Pattern.compile("(?:(z{1,30})_)?(-?[0-9]+)_(-?[0-9]+)[.](png|jpg)").matcher(path.getFileName().toString());
+                var match=java.util.regex.Pattern.compile("(?:(z{1,30})_)?(-?[0-9]+)_(-?[0-9]+)[.]((?:png|jpg)(?:[.]webp)?)").matcher(path.getFileName().toString());
                 try {
-                    if(!match.matches()||!match.group(4).equals(source.encoding().getFileExt())){cursor.retained++;cursor.files.acknowledge();continue;}
+                    if(!match.matches()||!match.group(4).replace(".webp", "").equals(source.encoding().getFileExt())){cursor.retained++;cursor.files.acknowledge();continue;}
                     int x=Integer.parseInt(match.group(2)),y=Integer.parseInt(match.group(3)),zoom=match.group(1)==null?0:match.group(1).length();
                     var expected=oldRoot.toPath().resolve((x>>5)+"_"+(y>>5)).resolve(path.getFileName()).toAbsolutePath().normalize();
                     var checks=LegacyCleanupPlan.create(x,y,zoom,source.scaleShift());
@@ -469,6 +502,156 @@ public class FileTreeMapStorage extends MapStorage {
             cursor.candidate=null;cursor.files.acknowledge();
         }
         return cursor.source>=sources.size();
+    }
+
+    public record MaintenanceRoot(String prefix,boolean retired,boolean hashes) {public MaintenanceRoot(String prefix,boolean retired){this(prefix,retired,false);}}
+    public record MaintenanceResult(long converted,long deleted,long bytes,long folders,boolean retry) {
+        public MaintenanceResult(long converted,long deleted,long bytes,long folders){this(converted,deleted,bytes,folders,false);}
+        static final MaintenanceResult NONE=new MaintenanceResult(0,0,0,0);
+        static final MaintenanceResult RETRY=new MaintenanceResult(0,0,0,0,true);
+    }
+    private boolean protectedPrefix(DynmapWorld world,String prefix) {
+        for(var map:world.maps)for(var variant:map.getVariants()) {
+            if((map.getPrefix()+variant.variantSuffix).equals(prefix))return true;
+            for(var old:map.getTilePreviewSources())if((old.prefix()+variant.variantSuffix).equals(prefix))return true;
+        }
+        return false;
+    }
+    private boolean retiredPrefix(DynmapWorld world,String prefix) {
+        if(protectedPrefix(world,prefix))return false;
+        var retired=world.getRetiredCavePrefixes();if(retired==null)return false;
+        for(String base:retired)if(base!=null&&base.matches("[A-Za-z0-9_-]{1,128}")
+            &&prefix.matches(java.util.regex.Pattern.quote(base)+"(?:_r[0-9a-f]{16})?(?:_day)?"))return true;
+        return false;
+    }
+    public boolean maintenanceConversionRoot(DynmapWorld world,MaintenanceRoot root) {
+        return !root.retired()&&protectedPrefix(world,root.prefix());
+    }
+    public List<MaintenanceRoot> maintenanceRoots(DynmapWorld world) throws IOException {
+        var roots=new java.util.TreeMap<String,Boolean>();
+        for(var map:world.maps) {
+            for(var variant:map.getVariants()) {
+                roots.put(map.getPrefix()+variant.variantSuffix,false);
+                for(var source:map.getTilePreviewSources())roots.putIfAbsent(source.prefix()+variant.variantSuffix,false);
+            }
+        }
+        var folder=new File(baseTileDir,world.getName());
+        if(safePath(folder)&&folder.isDirectory())try(var entries=java.nio.file.Files.newDirectoryStream(folder.toPath())) {
+            int count=0;for(var entry:entries) {
+                if(++count>100000)throw new IOException("Map directory limit");
+                String prefix=entry.getFileName().toString();if(retiredPrefix(world,prefix)&&safePath(entry.toFile())
+                    &&java.nio.file.Files.isDirectory(entry,java.nio.file.LinkOption.NOFOLLOW_LINKS))roots.put(prefix,true);
+            }
+        }
+        var result=new ArrayList<MaintenanceRoot>();result.add(new MaintenanceRoot("",true,true));
+        roots.forEach((prefix,retired)->result.add(new MaintenanceRoot(prefix,retired)));
+        return result;
+    }
+    public java.nio.file.Path maintenancePath(DynmapWorld world,MaintenanceRoot root)throws IOException {
+        if(!root.hashes())return maintenancePath(world,root.prefix());
+        var path=new File(baseTileDir,world.getName());
+        if(!safeId(world.getName(),false)||!safePath(path)||Set.of("faces","_markers_").contains(world.getName()))throw new IOException("Unsafe maintenance world");
+        return path.toPath();
+    }
+    private MaintenanceResult maintainHash(DynmapWorld world,java.nio.file.Path path)throws IOException {
+        var parent=maintenancePath(world,new MaintenanceRoot("",true,true)).toAbsolutePath().normalize();path=path.toAbsolutePath().normalize();
+        if(!parent.equals(path.getParent())||!safePath(path.toFile()))return MaintenanceResult.NONE;
+        var match=java.util.regex.Pattern.compile("([A-Za-z0-9_-]+)_(-?[0-9]+)_(-?[0-9]+)[.]hash").matcher(path.getFileName().toString());
+        if(!match.matches()||activePrefix(world,match.group(1))||!(retiredPrefix(world,match.group(1))||protectedPrefix(world,match.group(1))))return MaintenanceResult.NONE;
+        if(!cleanupMutation.writeLock().tryLock())return MaintenanceResult.RETRY;
+        try {
+            var attrs=java.nio.file.Files.readAttributes(path,java.nio.file.attribute.BasicFileAttributes.class,java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            if(!attrs.isRegularFile()||activePrefix(world,match.group(1)))return MaintenanceResult.NONE;
+            java.nio.file.Files.delete(path);return new MaintenanceResult(0,1,attrs.size(),0);
+        }finally{cleanupMutation.writeLock().unlock();}
+    }
+    public java.nio.file.Path maintenancePath(DynmapWorld world,String prefix)throws IOException {
+        var path=new File(baseTileDir,world.getName()+"/"+prefix);
+        if(!safeId(world.getName(),false)||!safeId(prefix,false)||!safePath(path)||Set.of("faces","_markers_").contains(world.getName()))throw new IOException("Unsafe maintenance root");
+        return path.toPath();
+    }
+    /** Delete empty recognized bucket/root directories only. Unknown files always keep a folder alive. */
+    public boolean pruneMaintenanceDirectory(DynmapWorld world,MaintenanceRoot root,java.nio.file.Path directory)throws IOException {
+        if(root.hashes())return false;
+        var base=maintenancePath(world,root.prefix()).toAbsolutePath().normalize();directory=directory.toAbsolutePath().normalize();
+        boolean bucket=base.equals(directory.getParent())&&directory.getFileName().toString().matches("-?[0-9]+_-?[0-9]+");
+        if(!bucket&&!(base.equals(directory)&&root.retired()&&retiredPrefix(world,root.prefix())))return false;
+        if(!safePath(directory.toFile())||root.retired()&&!retiredPrefix(world,root.prefix())||!cleanupMutation.writeLock().tryLock())return false;
+        try {
+            try{java.nio.file.Files.delete(directory);return true;}
+            catch(java.nio.file.DirectoryNotEmptyException|java.nio.file.NoSuchFileException retained){return false;}
+        }finally{cleanupMutation.writeLock().unlock();}
+    }
+    public MaintenanceResult maintainFile(DynmapWorld world,MaintenanceRoot root,java.nio.file.Path path,boolean convert)throws IOException {
+        if(root.hashes())return maintainHash(world,path);
+        var base=maintenancePath(world,root.prefix()).toAbsolutePath().normalize();path=path.toAbsolutePath().normalize();
+        if(!safePath(path.toFile())||!base.equals(path.getParent().getParent()))return MaintenanceResult.NONE;
+        String filename=path.getFileName().toString();
+        if(!path.getParent().getFileName().toString().matches("-?[0-9]+_-?[0-9]+"))return MaintenanceResult.NONE;
+        var match=java.util.regex.Pattern.compile("(?:(z{1,30})_)?(-?[0-9]+)_(-?[0-9]+)[.]((?:png|jpg)(?:[.]webp)?|webp)([.]new)?").matcher(filename);
+        boolean temporary=filename.matches("[.]mccmap-webp-[A-Za-z0-9_-]+[.]tmp");
+        if(!match.matches()&&!temporary)return MaintenanceResult.NONE;
+        String stem;
+        if(temporary)stem=filename;
+        else {
+            int x,y;try{x=Integer.parseInt(match.group(2));y=Integer.parseInt(match.group(3));}catch(NumberFormatException invalid){return MaintenanceResult.NONE;}
+            if(!path.getParent().getFileName().toString().equals((x>>5)+"_"+(y>>5)))return MaintenanceResult.NONE;
+            stem=(match.group(1)==null?"":match.group(1)+"_")+x+"_"+y;
+            temporary|=match.group(5)!=null;
+        }
+        String key=world.getName()+"/"+root.prefix()+"/"+path.getParent().getFileName()+"/"+stem;
+        // Never wait behind a render. The next maintenance pass can retry this file.
+        if(!getReadLock(key,1))return MaintenanceResult.RETRY;
+        byte[] original=null;java.nio.file.attribute.BasicFileAttributes before;
+        try {
+            before=java.nio.file.Files.readAttributes(path,java.nio.file.attribute.BasicFileAttributes.class,java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            if(!before.isRegularFile())return MaintenanceResult.NONE;
+            if(!root.retired()&&!temporary) {
+                if(!convert||!(filename.endsWith(".png")||filename.endsWith(".jpg"))||!protectedPrefix(world,root.prefix()))return MaintenanceResult.NONE;
+                original=readFile(path.toFile(),32*1024*1024);if(original==null)return MaintenanceResult.NONE;
+            }
+        }finally{releaseReadLock(key);}
+        if(temporary&&System.currentTimeMillis()-before.lastModifiedTime().toMillis()<java.util.concurrent.TimeUnit.HOURS.toMillis(24))return MaintenanceResult.NONE;
+        byte[] webp=null;
+        var usage=core.getStorageUsage();
+        org.dynmap.StorageUsageMonitor.Reservation lease=null;
+        try {
+            if(original!=null){
+                webp=org.dynmap.utils.WebpCodec.lossless(original);
+                if(usage!=null){lease=usage.reserve(path,Math.max(0,webp.length-original.length),webp.length);if(lease==null)throw new IOException("Storage headroom unavailable for conversion");}
+            }
+            if(Thread.currentThread().isInterrupted())throw new java.io.InterruptedIOException();
+            if(!tryWriteLock(key))return MaintenanceResult.RETRY;
+            try {
+                if(!cleanupMutation.writeLock().tryLock())return MaintenanceResult.RETRY;
+                try {
+                    if(!safePath(path.toFile())||root.retired()&&!retiredPrefix(world,root.prefix())||!root.retired()&&!protectedPrefix(world,root.prefix()))return MaintenanceResult.NONE;
+                    var current=java.nio.file.Files.readAttributes(path,java.nio.file.attribute.BasicFileAttributes.class,java.nio.file.LinkOption.NOFOLLOW_LINKS);
+                    if(current.size()!=before.size()||!current.lastModifiedTime().equals(before.lastModifiedTime())||!java.util.Objects.equals(current.fileKey(),before.fileKey()))return MaintenanceResult.NONE;
+                    if(original==null) {
+                        java.nio.file.Files.delete(path);
+                        return new MaintenanceResult(0,1,before.size(),pruneMaintenanceDirectory(world,root,path.getParent())?1:0);
+                    }
+                    // Compare bytes as well as metadata; a player edit must win even on coarse timestamp filesystems.
+                    if(!java.util.Arrays.equals(original,readFile(path.toFile(),32*1024*1024)))return MaintenanceResult.NONE;
+                    var destination=path.resolveSibling(filename+".webp");if(!safePath(destination.toFile()))return MaintenanceResult.NONE;
+                    var pending=java.nio.file.Files.createTempFile(path.getParent(),".mccmap-webp-",".tmp");
+                    try {
+                        java.nio.file.Files.write(pending,webp);java.nio.file.Files.setLastModifiedTime(pending,before.lastModifiedTime());
+                        try(var channel=java.nio.channels.FileChannel.open(pending,java.nio.file.StandardOpenOption.WRITE)){channel.force(true);}
+                        // Do not replace unrelated files. A prior verified sidecar can be replayed after a crash.
+                        if(java.nio.file.Files.exists(destination,java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                            if(!java.util.Arrays.equals(webp,readFile(destination.toFile(),32*1024*1024)))return MaintenanceResult.NONE;
+                        }else try{java.nio.file.Files.move(pending,destination,java.nio.file.StandardCopyOption.ATOMIC_MOVE);}
+                        catch(java.nio.file.AtomicMoveNotSupportedException unsupported){return MaintenanceResult.NONE;}
+                        if(!java.util.Arrays.equals(webp,readFile(destination.toFile(),32*1024*1024)))throw new IOException("WebP file verification failed");
+                        java.nio.file.Files.setLastModifiedTime(destination,before.lastModifiedTime());
+                        java.nio.file.Files.delete(path);if(lease!=null)lease.commit();
+                        return new MaintenanceResult(1,0,original.length-webp.length,0);
+                    }finally{java.nio.file.Files.deleteIfExists(pending);}
+                }finally{cleanupMutation.writeLock().unlock();}
+            }finally{releaseWriteLock(key);}
+        }finally{if(lease!=null)lease.close();}
     }
 
     public FileTreeMapStorage() {
@@ -558,6 +741,7 @@ public class FileTreeMapStorage extends MapStorage {
                     if (fmt == null) {
                         continue;
                     }
+                    if((fn.endsWith(".png")||fn.endsWith(".jpg")) && fmt==ImageEncoding.WEBP) fn=fn.substring(0,fn.length()-4);
                     // See if zoom tile
                     int zoom = 0;
                     if (fn.startsWith("z")) {

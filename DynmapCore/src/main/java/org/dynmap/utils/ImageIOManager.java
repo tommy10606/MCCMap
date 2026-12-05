@@ -34,77 +34,19 @@ public class ImageIOManager {
     private static Object imageioLock = new Object();
     public static DynmapCore core;	// Injected during enableCore
 
-    private static boolean did_warning = false;
+    private static final java.util.concurrent.atomic.AtomicLong webpErrorAt=new java.util.concurrent.atomic.AtomicLong();
 
-    private static ImageFormat validateFormat(ImageFormat fmt) {
-        // If WEBP, see if supported
-        if (fmt.getEncoding() == ImageEncoding.WEBP) {
-            if (core.getCWEBPPath() == null) {	// No encoder?
-                if (!did_warning) {
-                    Log.warning("Attempt to use WEBP support when not usable: using JPEG");
-                    did_warning = true;
-                }
-                fmt = ImageFormat.FORMAT_JPG;	// Switch to JPEN
-            }
-        }
+    private static ImageFormat validateFormat(ImageFormat fmt) throws IOException {
+        if(fmt.getEncoding()==ImageEncoding.WEBP&&!WebpCodec.available())throw new IOException("Bundled WebP codec unavailable");
+        if(fmt.getEncoding()==ImageEncoding.WEBP&&core!=null&&core.configuration!=null&&core.configuration.getString("tile-storage-format","configured").equals("webp-lossless"))return ImageFormat.FORMAT_WEBPL;
         return fmt;
     }
-
     private static void doWEBPEncode(BufferedImage img, ImageFormat fmt, OutputStream out) throws IOException {
-        BufferOutputStream bos = new BufferOutputStream();
-
-        ImageIO.write(img, "png", bos); // Encode as PNG in buffere output stream
-        // Write to a tmp file
-        File tmpfile = File.createTempFile("pngToWebp", "png");
-        FileOutputStream fos = new FileOutputStream(tmpfile);
-        fos.write(bos.buf, 0, bos.len);
-        fos.close();
-        // Run encoder to new new temp file
-        File tmpfile2 = File.createTempFile("pngToWebp", "webp");
-        ArrayList<String> args = new ArrayList<String>();
-        args.add(core.getCWEBPPath());
-        if (fmt.getID().endsWith("-l")) {
-            args.add("-lossless");
-        }
-        args.add("-q");
-        args.add(Integer.toString((int)fmt.getQuality()));
-        args.add(tmpfile.getAbsolutePath());
-        args.add("-o");
-        args.add(tmpfile2.getAbsolutePath());
-        Process pr = Runtime.getRuntime().exec(args.toArray(new String[0]));
-        try {
-            pr.waitFor();
-        } catch (InterruptedException ix) {
-            throw new IOException("Error waiting for encoder");
-        }
-        // Read output file into output stream
-        Files.copy(tmpfile2.toPath(), out);
-        out.flush();
-        // Clean up temp files
-        tmpfile.delete();
-        tmpfile2.delete();
+        out.write(WebpCodec.encode(img,fmt.getID().endsWith("-l"),fmt.getQuality()));
     }
 
     private static BufferedImage doWEBPDecode(BufferInputStream buf) throws IOException {
-        // Write to a tmp file
-        File tmpfile = File.createTempFile("webpToPng", "webp");
-        Files.write(tmpfile.toPath(), buf.buffer());
-        // Run encoder to new new temp file
-        File tmpfile2 = File.createTempFile("webpToPng", "png");
-        String args[] = { core.getDWEBPPath(), tmpfile.getAbsolutePath(), "-o", tmpfile2.getAbsolutePath() };
-        Process pr = Runtime.getRuntime().exec(args);
-        try {
-            pr.waitFor();
-        } catch (InterruptedException ix) {
-            throw new IOException("Error waiting for encoder");
-        }
-        // Read file
-        BufferedImage obuf = ImageIO.read(tmpfile2);
-        // Clean up temp files
-        tmpfile.delete();
-        tmpfile2.delete();
-
-        return obuf;
+        return WebpCodec.decode(java.util.Arrays.copyOf(buf.buffer(),buf.length()),null);
     }
 
     public static BufferOutputStream imageIOEncode(BufferedImage img, ImageFormat fmt) {
@@ -162,7 +104,11 @@ public class ImageIOManager {
                 ImageIO.write(img, fmt.getFileExt(), bos); /* Write to byte array stream - prevent bogus I/O errors */
             }
         } catch (IOException iox) {
-            Log.info("Error encoding image - " + iox.getMessage());
+            if(fmt.getEncoding()==ImageEncoding.WEBP) {
+                long now=System.nanoTime(),last=webpErrorAt.get();
+                if(!(iox instanceof WebpCodec.BusyException)&&(last==0||now-last>java.util.concurrent.TimeUnit.MINUTES.toNanos(1))&&webpErrorAt.compareAndSet(last,now))
+                    Log.warning("WebP image operation failed; existing tile data retained");
+            }else Log.info("Error encoding image - " + iox.getMessage());
             return null;
         }
         return bos;

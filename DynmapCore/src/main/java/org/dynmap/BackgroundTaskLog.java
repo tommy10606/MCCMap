@@ -5,6 +5,7 @@ import java.util.function.*;
 
 /** One shared heartbeat for background work, independent of task count and status queries. */
 final class BackgroundTaskLog implements AutoCloseable {
+    static final int DEFAULT_MINUTES = 60;
     private final ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor(task->{var t=new Thread(task,"MCCMap background status");t.setDaemon(true);return t;});
     private final Supplier<String> snapshot;
     private final Consumer<String> output;
@@ -17,7 +18,7 @@ final class BackgroundTaskLog implements AutoCloseable {
     }
     BackgroundTaskLog(ConfigurationNode config,Supplier<String> snapshot,Consumer<String> output,LongSupplier clock,boolean schedule) {
         this.snapshot=snapshot;this.output=output;this.clock=clock;
-        int minutes=config.getInteger("background-task-log-interval-minutes",30);
+        int minutes=config.getInteger("background-task-log-interval-minutes", DEFAULT_MINUTES);
         interval=minutes<=0?0:TimeUnit.MINUTES.toNanos(Math.max(1,Math.min(1440,minutes)));
         last=clock.getAsLong();
         if(schedule&&interval>0)timer.scheduleWithFixedDelay(this::poll,interval,interval,TimeUnit.NANOSECONDS);

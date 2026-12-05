@@ -18,7 +18,7 @@ default, including on existing installations.
 | Work | Saved state |
 | --- | --- |
 | Full, radius and bulk update renders | World/map layout, owner, radius, completed-map flags, render frontier, current batch and resume-file scan position. |
-| Render completion inventory | Generated-region directory cursor, remaining chunks to project and unique projected base-tile totals. ETA samples restart fresh. |
+| Render completion inventory | Generated-region directory cursor, remaining chunks to project and unique projected base-tile totals. |
 | Natural background rendering | Independent full-pass frontier, native-file resume cursor, completion inventory, completed layout ledger, service enabled state and cancelled-world suspensions. Saved under its own private checkpoint key. |
 | Normal tile updates | Queued and executing tiles, delayed invalidations, queued block and volume changes. Taking a snapshot does not advance live update timers. |
 | Zoom renders | Both current and accumulated zoom queues; late changes are saved after workers stop. |
