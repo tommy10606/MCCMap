@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.4
+
+- Add a confirmed `/mccmap maxrender` command for full renders across loaded worlds. Chat or another command from the requester cancels pending confirmation.
+
+- Restore optional Cave views, default Surface and Cave to disabled, and clean local tiles for disabled views.
+
+- Skip the periodic console summary when every background task is idle.
+
 ## 1.0.3
 
 - Show both versions once at startup when the installed MCCMap version is ahead of GitHub Releases.

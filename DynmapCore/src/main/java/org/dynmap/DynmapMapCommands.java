@@ -93,7 +93,9 @@ public class DynmapMapCommands {
         tabCompletions = new HashMap<>();
         tabCompletions.put("worldaddlimit", worldAddLimitArgs);
         tabCompletions.put("worldset", worldSetArgs);
-        tabCompletions.put("mapset", mapSetArgs);
+        var editArgs = new LinkedHashMap<>(mapSetArgs);
+        editArgs.put("enabled", booleanSupplier);
+        tabCompletions.put("mapset", editArgs);
         tabCompletions.put("mapadd", mapSetArgs);
     }
 
@@ -233,13 +235,20 @@ public class DynmapMapCommands {
         } else if (cmd.equalsIgnoreCase("mapset")
                 && core.checkPlayerPermission(sender, "mccmapconfig.mapset")) {
             if (args.length == 2) {
-                return core.getMapSuggestions(args[1]);
+                var suggestions = new ArrayList<>(core.getMapSuggestions(args[1]));
+                for (var world : core.mapManager.getWorlds()) {
+                    for (String name : world.disabledViewNames()) {
+                        String choice = world.getName() + ":" + name;
+                        if (choice.startsWith(args[1])) suggestions.add(choice.contains(" ") ? "\"" + choice + "\"" : choice);
+                    }
+                }
+                return suggestions;
             } else {
                 return core.getFieldValueSuggestions(args, tabCompletions.get("mapset"));
             }
         } else if (cmd.equalsIgnoreCase("mapadd")) {
             if (args.length > 2) {
-                return core.getFieldValueSuggestions(args, tabCompletions.get("mapset"));
+                return core.getFieldValueSuggestions(args, tabCompletions.get("mapadd"));
             }
         }
 
@@ -705,6 +714,8 @@ public class DynmapMapCommands {
             }
         }
 
+        for (var name : w.disabledViewNames()) sender.sendMessage("map " + name + ": disabled");
+
         return true;
     }
 
@@ -743,7 +754,10 @@ public class DynmapMapCommands {
             }
             /* If done, save updated config for world */
             if(done) {
-                if(core.updateWorldConfig(w)) {
+                var config = w.saveConfiguration();
+                var overrides = config.getNode("view-enabled");
+                if (overrides != null) overrides.remove(mname);
+                if(core.replaceWorldConfig(wname, config)) {
                     sender.sendMessage("Refreshing configuration for world " + wname);
                     core.refreshWorld(wname);
                 }
@@ -819,6 +833,27 @@ public class DynmapMapCommands {
             sender.sendMessage("Cannot update maps from disabled or unloaded world: " + wname);
             return true;
         }
+        if (!isnew && Arrays.stream(args).skip(2).anyMatch(arg -> arg.startsWith("enabled:"))) {
+            if (args.length != 3 || !(args[2].equals("enabled:true") || args[2].equals("enabled:false"))) {
+                sender.sendMessage("Use mapset <world>:<map> enabled:true or enabled:false as a separate command.");
+                return true;
+            }
+            var cfg = w.saveConfiguration();
+            if (cfg.getNodes("maps").stream().noneMatch(view -> mname.equals(view.getString("name")))) {
+                sender.sendMessage("Unknown map " + mname + " on world " + wname);
+                return true;
+            }
+            var overrides = cfg.getNode("view-enabled");
+            if (overrides == null) overrides = new ConfigurationNode();
+            boolean enabled = args[2].equals("enabled:true");
+            overrides.put(mname, enabled);
+            cfg.put("view-enabled", overrides.entries);
+            if (core.replaceWorldConfig(wname, cfg)) {
+                core.refreshWorld(wname);
+                sender.sendMessage(world_map_name + (enabled ? " enabled" : " disabled; its unused tiles are eligible for cleanup"));
+            }
+            return true;
+        }
         HDMap mt = null;
         /* Find the map */
         for(MapType map : w.maps) {
@@ -831,7 +866,7 @@ public class DynmapMapCommands {
         }
         /* If new, make default map instance */
         if(isnew) {
-            if(mt != null) {
+            if(mt != null || w.disabledViewNames().contains(mname)) {
                 sender.sendMessage("Map " + mname + " already exists on world " + wname);
                 return true;
             }

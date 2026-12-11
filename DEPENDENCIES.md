@@ -1,6 +1,6 @@
 # MCCMap dependencies — November 30, 2026
 
-MCCMap version **1.0.3**. Map storage is local-file-only. SQL/S3
+MCCMap version **1.0.4**. Map storage is local-file-only. SQL/S3
 implementations and PostgreSQL, AWS SDK, EventStream and Reactive Streams runtime
 libraries have been removed. No JDBC drivers or remote-storage clients are bundled.
 

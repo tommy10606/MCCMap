@@ -16,13 +16,20 @@ class BackgroundTaskLogTest {
             assertEquals(List.of("Background tasks: "+current.get()),lines);
             // Reading current status never consumes another heartbeat or resets the interval.
             for(int i=0;i<100;i++){current.get();log.poll();}assertEquals(1,lines.size());
-            current.set("all idle");clock.set(TimeUnit.HOURS.toNanos(3));log.poll();log.poll();
-            assertEquals(2,lines.size());assertEquals("Background tasks: all idle",lines.getLast());
+            current.set("");clock.set(TimeUnit.HOURS.toNanos(3));log.poll();log.poll();
+            assertEquals(1, lines.size());
+            current.set("tile maintenance");
+            log.poll();
+            assertEquals(1, lines.size());
+            clock.set(TimeUnit.HOURS.toNanos(4));
+            log.poll();
+            assertEquals(2, lines.size());
+            assertEquals("Background tasks: tile maintenance", lines.getLast());
         }
     }
     @Test void intervalCanBeChangedOrDisabledAndShutdownStopsOutput() {
         var config=new ConfigurationNode();config.put("background-task-log-interval-minutes",5);
-        var clock=new AtomicLong();var lines=new ArrayList<String>();var log=new BackgroundTaskLog(config,()->"idle",lines::add,clock::get,false);
+        var clock=new AtomicLong();var lines=new ArrayList<String>();var log=new BackgroundTaskLog(config,()->"natural render",lines::add,clock::get,false);
         clock.set(TimeUnit.MINUTES.toNanos(5));log.poll();assertEquals(1,lines.size());log.close();
         clock.set(TimeUnit.HOURS.toNanos(1));log.poll();assertEquals(1,lines.size());
         config.put("background-task-log-interval-minutes",0);

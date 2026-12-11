@@ -21,6 +21,7 @@ final class MapStorageMaintenance implements AutoCloseable {
     private int scope;
     private List<Scope> cachedScopes=List.of();
     private long scopeRefreshAt;
+    private final long startupAt;
     private String layout="";
     private volatile String state="starting",codecStatus="bundled (not checked yet)";
     private volatile long nextRun,nextSave,examined,converted,deleted,reclaimed,folders,failed;
@@ -30,6 +31,7 @@ final class MapStorageMaintenance implements AutoCloseable {
     MapStorageMaintenance(DynmapCore core,MapManager manager,boolean schedule) {
         this.core=core;this.manager=manager;checkpoint=ProgressCheckpoint.optional(core,"map-storage-maintenance");
         nextRun=System.currentTimeMillis()+Math.max(0,core.configuration.getInteger("storage-maintenance/startup-delay-seconds",60))*1000L;
+        startupAt = nextRun;
         if(checkpoint!=null)try {
             var n=checkpoint.read();if(n!=null) {
                 layout=n.getString("layout","");scope=n.getInteger("scope",0);if(scope<0||scope>100000)throw new IOException("Invalid maintenance scope");
@@ -44,9 +46,15 @@ final class MapStorageMaintenance implements AutoCloseable {
     private List<Scope> scopes()throws IOException {
         var result=new ArrayList<Scope>();
         for(var world:manager.getWorlds())if(world.isLoaded()&&world.getMapStorage() instanceof FileTreeMapStorage storage)
-            for(var root:storage.maintenanceRoots(world))if(!root.retired()||core.configuration.getBoolean("storage-maintenance/cleanup-caves",true))result.add(new Scope(world,storage,root));
+            for(var root:storage.maintenanceRoots(world))if(!root.retired()||core.configuration.getBoolean("storage-maintenance/cleanup-disabled-views",core.configuration.getBoolean("storage-maintenance/cleanup-caves",true)))result.add(new Scope(world,storage,root));
         result.sort(Comparator.comparing((Scope s)->s.root.retired()).reversed().thenComparing(Scope::key));return result;
     }
+    // Drain any in-flight batch before a world is reconfigured and discard its cached scopes.
+    synchronized void viewsChanged() {
+        scopeRefreshAt = 0;
+        nextRun = startupAt;
+    }
+
     synchronized void tick() {
         if(closed)return;
         if(!core.configuration.getBoolean("storage-maintenance/enabled",true)){passActive=false;state="disabled";return;}
@@ -65,10 +73,10 @@ final class MapStorageMaintenance implements AutoCloseable {
             if(!selected.world.isLoaded()||!manager.getWorlds().contains(selected.world)){scopeRefreshAt=0;return;}
             boolean compress=core.configuration.getString("tile-storage-format","configured").equals("webp-lossless")&&core.configuration.getBoolean("storage-maintenance/convert-to-webp",true)&&selected.storage.maintenanceConversionRoot(selected.world,selected.root);
             if(compress)codecStatus=WebpCodec.available()?"bundled":"unavailable";
-            if(compress&&!WebpCodec.available()) {compress=false;if(!codecWarned){codecWarned=true;Log.warning("Bundled WebP codec unavailable on this platform; PNG files retained, cave cleanup remains enabled");}}
+            if(compress&&!WebpCodec.available()) {compress=false;if(!codecWarned){codecWarned=true;Log.warning("Bundled WebP codec unavailable on this platform; PNG files retained, disabled view cleanup remains enabled");}}
             if(compress&&core.getStorageUsage()!=null&&core.getStorageUsage().pauseReason()!=null){passActive=false;state="conversion waiting for storage headroom";nextRun=System.currentTimeMillis()+60000;return;}
             passActive=true;
-            state=(selected.root.hashes()?"removing unused tile hashes: ":selected.root.retired()?"removing retired cave tiles: ":"checking/compressing: ")+selected.world.getName()+":"+selected.root.prefix();
+            state=(selected.root.hashes()?"removing unused tile hashes: ":selected.root.retired()?"removing disabled view tiles: ":"checking/compressing: ")+selected.world.getName()+":"+selected.root.prefix();
             var base=selected.storage.maintenancePath(selected.world,selected.root);
             for(int work=0;work<64&&System.nanoTime()-started<TimeUnit.MILLISECONDS.toNanos(25);work++) {
                 var path=cursor.next(base,!selected.root.hashes(),!selected.root.hashes());

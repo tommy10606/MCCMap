@@ -258,7 +258,7 @@ tile-storage-format: webp-lossless
 storage-maintenance:
   enabled: true
   convert-to-webp: true
-  cleanup-caves: true
+  cleanup-disabled-views: true
   startup-delay-seconds: 60
   no-players-duty-percent: 25
   players-online-duty-percent: 5
@@ -437,7 +437,7 @@ progressloginterval: 100
 # Minimum time between unsolicited manual-render progress lines. 0 disables them.
 # Start/phase/completion notices remain; stats/progress/status queries are immediate.
 render-progress-log-interval-seconds: 300
-# One combined background-task status line per interval (not one per task).
+# One combined status line per interval when background tasks have work.
 # 0 disables periodic summaries; warnings/errors and on-demand stats remain.
 background-task-log-interval-minutes: 60
 

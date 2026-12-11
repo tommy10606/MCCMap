@@ -629,6 +629,11 @@ public class MCCMapPlugin extends JavaPlugin implements DynmapAPI {
     public class BukkitCommandSender implements DynmapCommandSender {
         private CommandSender sender;
 
+        @Override
+        public Object confirmationIdentity() {
+            return sender instanceof Player player ? player.getUniqueId() : sender;
+        }
+
         public BukkitCommandSender(CommandSender send) {
             sender = send;
         }
@@ -1037,8 +1042,30 @@ public class MCCMapPlugin extends JavaPlugin implements DynmapAPI {
         return new DynmapLocation(DynmapWorld.normalizeWorldName(l.getWorld().getName()), l.getBlockX(), l.getBlockY(), l.getBlockZ());
     }
     
+    private static final java.util.regex.Pattern MAX_RENDER_CONFIRM = java.util.regex.Pattern.compile(
+        "/?(?i:(?:mccmap:)?mccmap) +maxrender +(?i:confirm) *");
+
     private void registerPlayerPresenceListeners() {
         Listener pl = new Listener() {
+            // Observe input even if a chat plugin handles it privately or cancels delivery.
+            @EventHandler(priority=EventPriority.LOWEST)
+            public void onChatInput(AsyncChatEvent event) {
+                if (core != null) core.abortMaxRenderConfirmation(event.getPlayer().getUniqueId());
+            }
+
+            @EventHandler(priority=EventPriority.LOWEST)
+            public void onCommandInput(org.bukkit.event.player.PlayerCommandPreprocessEvent event) {
+                if (core != null && !MAX_RENDER_CONFIRM.matcher(event.getMessage()).matches())
+                    core.abortMaxRenderConfirmation(event.getPlayer().getUniqueId());
+            }
+
+            @EventHandler(priority=EventPriority.LOWEST)
+            public void onConsoleInput(org.bukkit.event.server.ServerCommandEvent event) {
+                if (core != null && !MAX_RENDER_CONFIRM.matcher(event.getCommand()).matches())
+                    core.abortMaxRenderConfirmation(event.getSender());
+            }
+
+
             @EventHandler(priority=EventPriority.MONITOR, ignoreCancelled=true)
             public void onPlayerJoin(PlayerJoinEvent evt) {
                 final DynmapPlayer dp = new BukkitPlayer(evt.getPlayer());
@@ -1052,6 +1079,7 @@ public class MCCMapPlugin extends JavaPlugin implements DynmapAPI {
             }
             @EventHandler(priority=EventPriority.MONITOR, ignoreCancelled=true)
             public void onPlayerQuit(PlayerQuitEvent evt) {
+                core.abortMaxRenderConfirmation(evt.getPlayer().getUniqueId());
                 DynmapPlayer dp = new BukkitPlayer(evt.getPlayer());
                 core.listenerManager.processPlayerEvent(EventType.PLAYER_QUIT, dp);
             }

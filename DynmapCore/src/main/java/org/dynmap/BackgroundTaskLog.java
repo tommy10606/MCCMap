@@ -29,7 +29,9 @@ final class BackgroundTaskLog implements AutoCloseable {
         // Advance before gathering state so errors and long delays cannot create catch-up bursts.
         last=now;
         try {
-            String text="Background tasks: "+snapshot.get();
+            String tasks = snapshot.get();
+            if (tasks.isEmpty()) return;
+            String text = "Background tasks: " + tasks;
             text=text.replaceAll("[\\p{Cc}\\p{Z}\\s]+"," ").trim();
             if(text.length()>1400)text=text.substring(0,1397)+"...";
             output.accept(text);

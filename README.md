@@ -52,7 +52,7 @@ staging tests and certificate backup instructions.
 ## Dependencies
 
 See `DEPENDENCIES.md` for the dependency audit, compatibility pins and runtime
-ownership. The current version is 1.0.3; changing the JAR refreshes
+ownership. The current version is 1.0.4; changing the JAR refreshes
 bundled assets through a build fingerprint without a version bump.
 
 ## Build
@@ -69,7 +69,7 @@ Windows:
 gradlew.bat :paper:shadowJar :paper:test :DynmapCore:test
 ```
 
-The installable file is `target/MCCMap-1.0.3-paper.jar`. Other module JARs are build
+The installable file is `target/MCCMap-1.0.4-paper.jar`. Other module JARs are build
 components, not standalone plugins. Gradle downloads the matching Paper development
 bundle; do not bundle or redistribute a Minecraft server JAR with this source.
 
@@ -151,7 +151,7 @@ console. There are no periodic checks, player notifications, update commands or
 automatic downloads/installations. Set `update-checker.enabled: false` to disable;
 `update-checker.include-prereleases` defaults to false. Drafts are always ignored.
 If the installed version is newer, the startup message shows the development version and the latest published version on GitHub.
-Use version tags such as `v1.0.3` on published releases; a tag alone is insufficient.
+Use version tags such as `v1.0.4` on published releases; a tag alone is insufficient.
 No published release means the update status is unknown, not a claim of being current.
 
 ## Full-render speed with players online
@@ -189,6 +189,17 @@ applying either player-count multiplier. Normal block-change updates also keep
 their existing scheduling. `/mccmap stats` shows the current full/radius speed multiplier.
 
 ## Missing-first full renders
+
+Use `/mccmap maxrender` with the `mccmap.fullrender` permission to preview
+every enabled, writable view in loaded worlds. Worlds with a render already
+running are listed as skipped. From the same console or player, run
+`/mccmap maxrender confirm` within 60 seconds to queue the full renders,
+or `/mccmap maxrender cancel` to dismiss the preview. Confirmation must be
+your next command. Sending chat, issuing any other command, or disconnecting
+clears your pending preview. Other players can chat and use commands normally. A changed target list
+requires a fresh confirmation. Worlds run in alphabetical order, one at a time.
+Use `/mccmap status` to inspect the queue and `/mccmap cancelrender <world>`
+to cancel a queued or active world after confirmation.
 
 A normal `/mccmap fullrender <world>` or `<world>:<map>` makes two passes over
 selected writable HD maps. It first inventories generated terrain and fills every
@@ -697,7 +708,7 @@ Set `legacy-tile-cleanup.enabled: false` to disable cleanup, or adjust
 `checks-per-batch` (default 64, every 250 ms, bounded to about 25 ms of work per batch).
 
 Routine background-task console output is combined into **one line every 60 minutes**
-by default. It lists tasks with work or says `idle`. Use `/mccmap stats` for counters and pause reasons. The first summary waits a full interval after startup; separate
+by default. It lists tasks with work and skips the message when all background tasks are idle. Use `/mccmap stats` for counters and pause reasons. The first summary waits a full interval after startup; separate
 workers do not each get a logging allowance. Set
 `background-task-log-interval-minutes: 0` to disable the heartbeat, or change its
 interval. Stats/status queries do not affect the timer. Warnings/errors remain
@@ -706,12 +717,28 @@ explicitly enables additional troubleshooting diagnostics.
 
 ## Map views and image storage
 
-MCCMap ships flat and surface views without cave maps. Existing world cave entries
-are removed when their configuration is loaded, including custom-named maps using
-stock cave shaders. Surviving map perspectives, resolution, image format and tile
-prefixes are preserved. Compatible full-render checkpoints retain their flat and
-surface progress; a cave-only job is retired. Known retired cave tile folders are cleaned automatically in bounded background
-batches. Active and preview layouts are protected, and unknown files are retained.
+Flat is enabled by default. Surface and Cave are opt-in on new and upgraded
+worlds. In `plugins/MCCMap/worlds.txt`, add `view-enabled` to the existing world
+entry, then restart. For example, this enables Cave and disables Surface:
+
+```yaml
+worlds:
+  - name: world
+    view-enabled:
+      cave: true
+      surface: false
+```
+
+Alternatively, run `/mccmap pause`, then
+`/mccmapconfig mapset world:cave enabled:true`, followed by `/mccmap resume`.
+Use `/mccmapconfig maplist world` to see active and disabled views.
+Use the configured view name. The bundled Nether and End surface views are
+named `nether` and `the_end` respectively. Set any view, including a custom view,
+to `false` to stop rendering and publishing it. On local file storage the
+background maintenance pass deletes recognized tiles belonging to disabled
+views, including older versioned layouts and zoom tiles. Re-enabling a cleaned
+view requires rendering its tiles again. To keep disabled tiles on disk set
+`storage-maintenance.cleanup-disabled-views` to `false`.
 
 Terrain tiles use **lossless WebP** for both new renders and background conversion
 of existing PNG/JPEG images. `tile-storage-format: webp-lossless` controls stored
@@ -735,9 +762,9 @@ Storage maintenance starts after 60 seconds, uses one low-priority worker, and
 checkpoints its position and counters. Its default measured-work duty target is
 25% with no players and 5% with players; it respects manual render pauses and low
 TPS with players online. It includes native maps, zoom-out images and known preview
-sources, including read-only views. It processes retired cave files before image
+sources, including read-only views. It processes disabled view files before image
 conversion, preserves active/preview layouts, and deletes empty recognized tile
-buckets, retired cave directories, unused known hash caches and generated temporary
+buckets, disabled view directories, unused known hash caches and generated temporary
 files older than 24 hours. Unknown files, arbitrary folders, user assets and disabled
 worlds are retained. A completed maintenance pass repeats after 24 hours.
 
@@ -757,6 +784,6 @@ JPEG; the net counter can be negative. Actual allocated disk savings can differ
 from file lengths because of filesystem blocks. Resolution is never reduced.
 
 Settings under `storage-maintenance` include `enabled`, `convert-to-webp`,
-`cleanup-caves`, `startup-delay-seconds`, `no-players-duty-percent`,
+`cleanup-disabled-views`, `startup-delay-seconds`, `no-players-duty-percent`,
 `players-online-duty-percent`, and `scan-interval-hours`. `enabled: false` pauses
 background maintenance without disabling reads of already converted tiles.

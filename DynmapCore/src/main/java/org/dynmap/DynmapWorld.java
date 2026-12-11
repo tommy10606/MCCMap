@@ -26,9 +26,17 @@ import java.io.IOException;
 public abstract class DynmapWorld {
     // Render workers retain stable iteration while the server thread refreshes configuration.
     public List<MapType> maps = new java.util.concurrent.CopyOnWriteArrayList<MapType>();
-    List<String> retiredCaveMapNames = List.of();
-    private List<String> retiredCavePrefixes = List.of("ct");
-    public List<String> getRetiredCavePrefixes() { return retiredCavePrefixes; }
+    List<String> disabledViewNamesForCheckpoint = List.of();
+    private List<Map<String,Object>> disabledViews = List.of();
+    List<String> disabledViewNames() {
+        return disabledViews.stream().map(view -> String.valueOf(view.get("name"))).toList();
+    }
+    private ConfigurationNode viewOverrides;
+    private List<String> disabledViewPrefixes = List.of("ct");
+    /** @deprecated Use getDisabledViewPrefixes() for the cleanup inventory. */
+    @Deprecated
+    public List<String> getRetiredCavePrefixes() { return getDisabledViewPrefixes(); }
+    public List<String> getDisabledViewPrefixes() { return disabledViewPrefixes; }
     public List<MapTypeState> mapstate = new ArrayList<MapTypeState>();
 
     public UpdateQueue updates = new UpdateQueue();
@@ -340,9 +348,11 @@ public abstract class DynmapWorld {
 
     /* Load world configuration from configuration node */
     public boolean loadConfiguration(DynmapCore core, ConfigurationNode worldconfig) {
-        CaveMapSettings.remove(worldconfig);
-        retiredCaveMapNames = List.copyOf(worldconfig.getStrings("retired-cave-map-names", List.of()));
-        retiredCavePrefixes = List.copyOf(worldconfig.getStrings("retired-cave-prefixes", List.of("ct")));
+        var views = MapViewSettings.select(worldconfig);
+        viewOverrides = worldconfig.getNode("view-enabled");
+        disabledViews = views.disabled();
+        disabledViewNamesForCheckpoint = views.retiredNames();
+        disabledViewPrefixes = views.retiredPrefixes();
         is_enabled = worldconfig.getBoolean("enabled", false);
         if (!is_enabled) {
             return false;
@@ -378,7 +388,7 @@ public abstract class DynmapWorld {
         /* Build maps */
         maps.clear();
         Log.verboseinfo("Loading maps of world '" + wname + "'...");
-        for(MapType map : worldconfig.<MapType>createInstances("maps", new Class<?>[] { DynmapCore.class }, new Object[] { core })) {
+        for(MapType map : views.active().<MapType>createInstances("maps", new Class<?>[] { DynmapCore.class }, new Object[] { core })) {
             if(map.getName() != null) {
                 if (map instanceof org.dynmap.hdmap.HDMap hd) {
                     hd.bindLegacyPngPerspective(core.configuration.getString(
@@ -456,8 +466,8 @@ public abstract class DynmapWorld {
         node.put("name", wname);
         node.put("title", getTitle());
         node.put("enabled", is_enabled);
-        node.put("retired-cave-prefixes", retiredCavePrefixes);
-        if (!retiredCaveMapNames.isEmpty()) node.put("retired-cave-map-names", retiredCaveMapNames);
+        node.put("disabled-view-prefixes", disabledViewPrefixes);
+        if (!disabledViewNamesForCheckpoint.isEmpty()) node.put("disabled-view-names", disabledViewNamesForCheckpoint);
         node.put("showborder", showborder);
         if(tileupdatedelay > 0) {
             node.put("tileupdatedelay",  tileupdatedelay);
@@ -541,6 +551,8 @@ public abstract class DynmapWorld {
             ConfigurationNode mnode = mt.saveConfiguration();
             mapinfo.add(mnode);
         }
+        mapinfo.addAll(disabledViews);
+        if (viewOverrides != null) node.put("view-enabled", viewOverrides.entries);
         node.put("maps", mapinfo);
 
         return node;

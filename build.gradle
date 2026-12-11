@@ -6,7 +6,7 @@ plugins {
 }
 allprojects {
     group = 'org.mccdevelopment'
-    version = '1.0.3'
+    version = '1.0.4'
     repositories {
         mavenCentral()
         maven { url = 'https://repo.papermc.io/repository/maven-public/' }

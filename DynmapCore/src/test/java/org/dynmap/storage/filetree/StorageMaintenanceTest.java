@@ -64,6 +64,21 @@ class StorageMaintenanceTest {
         assertTrue(tile.getReadLock(1));try{assertEquals(0,storage.maintainFile(world,scope,path,true).converted());}finally{tile.releaseReadLock();}
         Files.writeString(path,"invalid png");assertThrows(IOException.class,()->storage.maintainFile(world,scope,path,true));assertEquals("invalid png",Files.readString(path));
     }
+    @Test void disabledSurfaceRemovesOldLayoutsButPreservesFlatAndSharedPreviews() throws Exception {
+        doReturn(List.of("t","ct")).when(world).getDisabledViewPrefixes();
+        var shared = "t_r1111111111111111";
+        when(map.getTilePreviewSources()).thenReturn(List.of(new MapType.TilePreviewSource(shared,0,MapType.ImageEncoding.PNG)));
+        for (var prefix : List.of("t", "t_r2222222222222222_day", "ct", shared, map.getPrefix(), "other")) {
+            var bucket = Files.createDirectories(tiles.resolve("world").resolve(prefix).resolve("-1_0"));
+            var file = Files.writeString(bucket.resolve("z_-2_0.png.webp"),"tile");
+            boolean retired = Set.of("t","t_r2222222222222222_day","ct").contains(prefix);
+            var scope = new FileTreeMapStorage.MaintenanceRoot(prefix,true);
+            assertEquals(retired, storage.maintenanceRoots(world).contains(scope));
+            assertEquals(retired ? 1 : 0, storage.maintainFile(world,scope,file,false).deleted());
+            assertEquals(!retired, Files.exists(file));
+        }
+    }
+
     @Test void caveCleanupRemovesOnlyRecognizedTilesAndKeepsAssetsLinksAndActivePreviewLayouts()throws Exception {
         var folder=Files.createDirectories(tiles.resolve("world/ct_r1111111111111111/0_0"));var cave=folder.resolve("0_0.png");Files.writeString(cave,"old cave");
         var scope=new FileTreeMapStorage.MaintenanceRoot("ct_r1111111111111111",true);

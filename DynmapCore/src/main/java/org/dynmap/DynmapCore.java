@@ -123,6 +123,7 @@ public class DynmapCore implements DynmapCommonAPI {
     public boolean isInternalWebServerDisabled = false;
 
     private int     config_hashcode;    /* Used to signal need to reload web configuration (world changes, config update, etc) */
+    private final MaxRenderCommand maxRender = new MaxRenderCommand();
     private int fullrenderplayerlimit;  /* Number of online players that will cause fullrender processing to pause */
     private int updateplayerlimit;  /* Number of online players that will cause update processing to pause */
     private String publicURL;	// If set, public HRL for accessing dynmap (declared by administrator)
@@ -1102,6 +1103,7 @@ public class DynmapCore implements DynmapCommonAPI {
         "show",
         "version",
         "fullrender",
+        "maxrender",
         "cancelrender",
         "radiusrender",
         "updaterender",
@@ -1154,6 +1156,7 @@ public class DynmapCore implements DynmapCommonAPI {
         new CommandInfo("mccmap", "show", "Shows the current player on the map."),
         new CommandInfo("mccmap", "show", "<player>", "Shows <player> on the map."),
         new CommandInfo("mccmap", "render", "Renders the tile at your location."),
+        new CommandInfo("mccmap", "maxrender", "[confirm|cancel]", "Preview and confirm a full render of every enabled, writable view in loaded worlds."),
         new CommandInfo("mccmap", "fullrender", "Render all maps for entire world from your location."),
         new CommandInfo("mccmap", "fullrender", "<world>", "Render all maps for world <world>."),
         new CommandInfo("mccmap", "fullrender", "<world>:<map>", "Render map <map> of world <world>."),
@@ -1476,7 +1479,15 @@ public class DynmapCore implements DynmapCommonAPI {
                 .collect(Collectors.toList());
     }
 
+    public void abortMaxRenderConfirmation(Object identity) {
+        maxRender.abort(identity);
+    }
+
     public boolean processCommand(DynmapCommandSender sender, String cmd, String commandLabel, String[] args) {
+        if (!cmd.equalsIgnoreCase("mccmap") || commandLabel.endsWith("?") || args.length != 2
+                || !args[0].equals("maxrender") || !args[1].equalsIgnoreCase("confirm")) {
+            maxRender.abort(MaxRenderCommand.identity(sender));
+        }
         if (mapManager == null) { // Initialization faulure
             sender.sendMessage("MCCMap failed to initialize properly: commands not available");
             return true;
@@ -1675,6 +1686,8 @@ public class DynmapCore implements DynmapCommonAPI {
                         sender.sendMessage(args[i] + " is now visible on MCCMap.");
                     }
                 }
+            } else if (c.equals("maxrender") && checkPlayerPermission(sender, "fullrender")) {
+                maxRender.execute(mapManager, sender, args, System.nanoTime());
             } else if (c.equals("fullrender") && checkPlayerPermission(sender,"fullrender")) {
                 if (args.length > 1 && Arrays.stream(args, 1, args.length).allMatch("resume"::equalsIgnoreCase)) {
                     missingArguments(sender, cmd, c, "Supply a world after resume.");
@@ -1936,6 +1949,11 @@ public class DynmapCore implements DynmapCommonAPI {
                         .filter(name -> name.startsWith(arg))
                         .collect(Collectors.toList());
             }
+        } else if (subcommand.equals("maxrender") && checkPlayerPermission(sender, "fullrender")) {
+            if (args.length == 2) {
+                String prefix = args[1];
+                return List.of("confirm", "cancel").stream().filter(value -> value.startsWith(prefix)).toList();
+            }
         } else if (subcommand.equals("fullrender") && checkPlayerPermission(sender, "fullrender")) {
             List<String> suggestions = getWorldSuggestions(args[args.length - 1]); //World suggestions
             suggestions.addAll(getMapSuggestions(args[args.length - 1])); //world:map suggestions
@@ -2029,7 +2047,6 @@ public class DynmapCore implements DynmapCommonAPI {
         // Merge the finalConfiguration, templateConfiguration and worldConfiguration.
         finalConfiguration.extend(templateConfiguration);
         finalConfiguration.extend(worldConfiguration);
-        CaveMapSettings.remove(finalConfiguration);
         if ((worldConfiguration == null || worldConfiguration.getString("name", null) == null) && !configuration.getBoolean("auto-enable-new-worlds", true)) finalConfiguration.put("enabled", false);
 
         Log.verboseinfo("Configuration of world " + world.getName());

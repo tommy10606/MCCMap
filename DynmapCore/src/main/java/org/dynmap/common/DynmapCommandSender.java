@@ -2,6 +2,9 @@
 package org.dynmap.common;
 
 public interface DynmapCommandSender {
+    /** Stable identity across command wrappers for the same sender. */
+    default Object confirmationIdentity() { return this; }
+
     /**
      * Does command sender have given security privilege
      * @param privid - privilege ID

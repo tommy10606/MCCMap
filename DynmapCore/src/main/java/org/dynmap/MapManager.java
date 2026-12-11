@@ -326,6 +326,7 @@ public class MapManager {
         private final Set<MapTile> checkpointInFlight = new java.util.LinkedHashSet<>();
         private volatile boolean mapTransition;
         private HashMap<String,Object> lastSafeCheckpoint;
+        private boolean maxRender;
         private int resumeScanMap;
         private org.dynmap.storage.filetree.TileScanCursor resumeScanCursor = new org.dynmap.storage.filetree.TileScanCursor();
         private RenderInventory inventory = new RenderInventory();
@@ -395,6 +396,7 @@ public class MapManager {
             loc.x = (int)n.getDouble("locX", 0.0);
             loc.y = (int)n.getDouble("locY", 0.0);
             loc.z = (int)n.getDouble("locZ", 0.0);
+            maxRender = n.getBoolean("max-render", false);
             resume=n.getBoolean("resume",false);resumeInitDone=n.getBoolean("resume-init-done",false);resumeScanMap=n.getInteger("resume-scan-map",0);
             var resumeCursor=n.getNode("resume-scan-cursor");if(resumeCursor!=null)resumeScanCursor=new org.dynmap.storage.filetree.TileScanCursor(resumeCursor);
             var existing=n.getNode("resume-existing");if(existing!=null)for(String key:existing.keySet()){var flags=new TileFlags();flags.load(existing.getStrings(key,List.of()));storedTileIds.put(key,flags);}
@@ -406,7 +408,7 @@ public class MapManager {
                 map_index = -1;
                 for (int i=0;i<world.maps.size();i++) if(world.maps.get(i).getName().equals(m)) {map_index=i;map=world.maps.get(i);break;}
                 if (map_index < 0) {
-                    if (world.retiredCaveMapNames.contains(m) || m.equals("cave")) retiredActiveMap=true;
+                    if (world.disabledViewNamesForCheckpoint.contains(m)) retiredActiveMap=true;
                     else throw new Exception("Saved render map is unavailable");
                 }
             }
@@ -451,7 +453,7 @@ public class MapManager {
                     }
                 }
                 if(sl.stream().anyMatch(name -> renderedmaps.stream().noneMatch(mt -> mt.getName().equals(name))
-                    && !world.retiredCaveMapNames.contains(name) && !name.equals("cave"))) {
+                    && !world.disabledViewNamesForCheckpoint.contains(name))) {
                     throw new Exception();
                 }
             }
@@ -463,8 +465,8 @@ public class MapManager {
             czmax = n.getInteger("czmax", 0);
             rendertype = n.getString("rendertype", "");
             mapname = n.getString("mapname", null);
-            if (mapname != null && (world.retiredCaveMapNames.contains(mapname) || mapname.equals("cave")))
-                throw new Exception("Cave-only render retired");
+            if (mapname != null && (world.disabledViewNamesForCheckpoint.contains(mapname)))
+                throw new Exception("Saved render targets a disabled view");
             player = n.getString("player", "");
             updaterender = rendertype.equals(RENDERTYPE_UPDATERENDER);
             if (retiredActiveMap) {
@@ -488,6 +490,7 @@ public class MapManager {
         private HashMap<String,Object> buildCheckpointState() {
             HashMap<String,Object> v = new HashMap<String,Object>();
 
+            if (maxRender) v.put("max-render", true);
             v.put("world", world.getName());
             v.put("locX", loc.x);
             v.put("locY", loc.y);
@@ -568,6 +571,11 @@ public class MapManager {
         public void run() {
             try { runWork(); }
             catch (RuntimeException failure) {
+                if (maxRender) {
+                    cleanup();
+                    Log.severe("Max render failed for " + world.getName() + ". Continuing with the next world.", failure);
+                    return;
+                }
                 if (!natural) throw failure;
                 var automatic = naturalRenders;
                 if (automatic != null) automatic.failed(this);
@@ -641,6 +649,16 @@ public class MapManager {
             }
         }
 
+        private boolean waitingForMaxRender() {
+            if (!maxRender) return false;
+            synchronized (lock) {
+                for (var job : active_renders.values()) {
+                    if (job.maxRender && job.world.getName().compareTo(world.getName()) < 0) return true;
+                }
+                return false;
+            }
+        }
+
         private void runWork() {
             long tstart = System.currentTimeMillis();
             MapTile tile = null;
@@ -651,6 +669,10 @@ public class MapManager {
                 if (!shutdown) {
                     saveRefresh();
                 }
+                return;
+            }
+            if (waitingForMaxRender()) {
+                scheduleDelayedJob(this, 1000);
                 return;
             }
             if (natural && naturalPauseReason() != null) {
@@ -760,6 +782,7 @@ public class MapManager {
                             }
                             else {
                                 for(MapType mt : map.getMapsSharingRender(world)) {
+                                    if (maxRender && mt.isReadOnly()) continue;
                                     if(orderedMap())mt.purgeOldTiles(world,rendered,startedAtMillis);
                                     else mt.purgeOldTiles(world, rendered);
                                 }
@@ -780,6 +803,7 @@ public class MapManager {
                     while(map_index < world.maps.size()) {
                         map_index++;    /* Move to next one */
                         if(map_index >= world.maps.size()) break;
+                        if (maxRender && world.maps.get(map_index).isReadOnly()) continue;
                         if(orderedFull() && fullOrder.refresh() && !fullOrder.known(world.maps.get(map_index).getName()))continue;
                         /* If single map render, see if this is our target */
                         if(mapname != null) {
@@ -1141,6 +1165,7 @@ public class MapManager {
         }
 
         private String progressSummary() {
+            if (waitingForMaxRender()) return "Max render of '" + world.getName() + "' queued";
             String pause = pausefullrenders ? "manual" : tpspausefullrenders ? "low TPS"
                 : !world.isLoaded() ? "world unloaded" : storagePauseReason();
             if (natural && pause == null) pause = naturalPauseReason();
@@ -1502,7 +1527,26 @@ public class MapManager {
 
     }
 
+    void queueMaxRender(String name, DynmapCommandSender sender) {
+        DynmapWorld world = getWorld(name);
+        if (world == null || !world.isLoaded() || !world.isEnabled()) {
+            sender.sendMessage("Skipping unavailable world " + name);
+            return;
+        }
+        DynmapLocation start = world.center != null ? world.center : world.getSpawnLocation();
+        if (start == null) {
+            sender.sendMessage("Skipping " + name + " because its spawn is unavailable.");
+            return;
+        }
+        renderFullWorld(start, sender, null, false, false, true);
+    }
+
     void renderFullWorld(DynmapLocation l, DynmapCommandSender sender, String mapname, boolean update, boolean resume) {
+        renderFullWorld(l, sender, mapname, update, resume, false);
+    }
+
+    private void renderFullWorld(DynmapLocation l, DynmapCommandSender sender, String mapname,
+                                 boolean update, boolean resume, boolean maxRender) {
         DynmapWorld world = getWorld(l.world);
         if (world == null) {
             sender.sendMessage("Could not render: world '" + l.world + "' not defined in configuration.");
@@ -1517,12 +1561,24 @@ public class MapManager {
                 return;
             }
             rndr = new FullWorldRenderState(world,l,sender, mapname, update, resume);    /* Make new activation record */
+            if (maxRender) {
+                rndr.maxRender = true;
+                rndr.saveState();
+            }
             active_renders.put(wname, rndr);    /* Add to active table */
         }
         /* Schedule first tile to be worked */
-        scheduleDelayedJob(rndr, 0);
+        try {
+            if (!scheduleDelayedJob(rndr, 0)) throw new RejectedExecutionException();
+        } catch (RejectedExecutionException stopped) {
+            rndr.cleanup();
+            sender.sendMessage("Render scheduler unavailable for " + wname + ".");
+            return;
+        }
 
-        if(update)
+        if (maxRender)
+            sender.sendMessage("Full render queued for " + wname + ".");
+        else if(update)
             sender.sendMessage("Update render starting on world '" + wname + "'...");
         else if (resume)
             sender.sendMessage("Full render resuming on world '" + wname + "'...");
@@ -1710,6 +1766,8 @@ public class MapManager {
             worlds.add(insertIndex, dynmapWorld);
         }
         worldsLookup.put(worldname, dynmapWorld);
+        var maintenance = storageMaintenance;
+        if (maintenance != null) maintenance.viewsChanged();
         core.events.trigger("worldactivated", dynmapWorld);
         /* If world is loaded, also handle this */
         if(dynmapWorld.isLoaded()) {
@@ -1731,6 +1789,8 @@ public class MapManager {
         w = worldsLookup.remove(wname); /* Remove from lookup */
         if(w != null) { /* If found, remove from active list */
             worlds.remove(w);
+            var maintenance = storageMaintenance;
+            if (maintenance != null) maintenance.viewsChanged();
         }
         disabled_worlds.remove(wname);
     }
@@ -1817,7 +1877,7 @@ public class MapManager {
     }
 
     public boolean isRenderJobActive(String wname) {
-        return active_renders.containsKey(wname);
+        synchronized (lock) { return active_renders.containsKey(wname); }
     }
 
     DynmapCore getCoreForCheckpoints(){return core;}
@@ -2280,7 +2340,7 @@ public class MapManager {
         if ((maintenance != null && maintenance.hasWork()) || (legacy != null && legacy.hasWork()))
             tasks.add("tile maintenance");
         if (tileQueue != null && tileQueue.size() > 0) tasks.add("tile updates");
-        return tasks.isEmpty() ? "idle" : String.join(", ", tasks);
+        return String.join(", ", tasks);
     }
 
     public void printProgress(DynmapCommandSender sender, String world) {

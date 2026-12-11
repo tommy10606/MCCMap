@@ -519,7 +519,7 @@ public class FileTreeMapStorage extends MapStorage {
     }
     private boolean retiredPrefix(DynmapWorld world,String prefix) {
         if(protectedPrefix(world,prefix))return false;
-        var retired=world.getRetiredCavePrefixes();if(retired==null)return false;
+        var retired=world.getDisabledViewPrefixes();if(retired==null)return false;
         for(String base:retired)if(base!=null&&base.matches("[A-Za-z0-9_-]{1,128}")
             &&prefix.matches(java.util.regex.Pattern.quote(base)+"(?:_r[0-9a-f]{16})?(?:_day)?"))return true;
         return false;

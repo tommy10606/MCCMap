@@ -84,6 +84,6 @@ public final class ProgressCheckpoint {
     public static boolean enabled(ConfigurationNode config){return config.getBoolean("progress-checkpoints/enabled",true);}
     public static String layout(DynmapWorld world){return world.maps.stream().map(m->m.getName()+":"+m.getPrefix()).sorted().toList().toString()+":"+world.minY+":"+world.worldheight;}
     public static boolean compatibleLayout(DynmapWorld world, String saved) {
-        return layout(world).equals(saved) || CaveMapSettings.compatibleLayout(saved, world, world.retiredCaveMapNames);
+        return layout(world).equals(saved) || MapViewSettings.compatibleLayout(saved, world, world.disabledViewNamesForCheckpoint);
     }
 }
