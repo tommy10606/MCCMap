@@ -21,6 +21,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.dynmap.DynmapCore;
 import org.dynmap.Client;
+import org.dynmap.bukkit.helper.BukkitVersionHelper;
 import org.dynmap.markers.AreaMarker;
 import org.dynmap.markers.MarkerSet;
 
@@ -31,6 +32,7 @@ public final class WorldGuardRegionOverlay implements AutoCloseable {
     private final DynmapCore core;
     private final MarkerSet markers;
     private final Map<String, Shape> previous = new HashMap<>();
+    private final RegionPlayerNames names;
     private BukkitTask task;
     private boolean warned;
     record Point(double x, double z) {}
@@ -46,6 +48,13 @@ public final class WorldGuardRegionOverlay implements AutoCloseable {
         if (set == null) set = api.createMarkerSet(SET_ID, "WorldGuard Regions", null, false);
         if (set == null) throw new IllegalStateException("Cannot create native WorldGuard layer");
         markers = set;
+        var schedule = RegionPlayerNames.RetrySchedule.parse(
+                core.configuration.getString("worldguard-regions/name-retry-mode", "scheduled"),
+                core.configuration.getString("worldguard-regions/name-retry-time", "03:00"),
+                core.configuration.getString("worldguard-regions/name-retry-interval-hours", "24"),
+                plugin.getLogger()::warning);
+        names = new RegionPlayerNames(BukkitVersionHelper.regionPlayerNameReader(),
+                java.time.Clock.systemDefaultZone(), schedule);
         markers.setHideByDefault(false);
         long interval = Math.max(1, Math.min(3600, core.configuration.getInteger("worldguard-regions/refresh-interval-seconds", 10))) * 20L;
         refresh();
@@ -88,6 +97,8 @@ public final class WorldGuardRegionOverlay implements AutoCloseable {
     private void refresh() {
         if (!OverlayAvailability.worldGuard(Bukkit.getPluginManager())) { clear(); return; }
         try {
+            names.beginRefresh();
+            for (var player : Bukkit.getOnlinePlayers()) names.online(player.getUniqueId(), player.getName());
             var seen = new HashSet<String>();
             var container = WorldGuard.getInstance().getPlatform().getRegionContainer();
             for (var world : Bukkit.getWorlds()) {
@@ -95,7 +106,7 @@ public final class WorldGuardRegionOverlay implements AutoCloseable {
                 var manager = container.get(BukkitAdapter.adapt(world));
                 if (manager == null) continue;
                 for (ProtectedRegion region : manager.getRegions().values()) {
-                    Shape shape = shape(world.getName(), region, uuid -> Bukkit.getOfflinePlayer(uuid).getName());
+                    Shape shape = shape(world.getName(), region, names::lookup);
                     if (shape == null) continue;
                     String id = world.getUID() + ":" + Base64.getUrlEncoder().withoutPadding().encodeToString(region.getId().getBytes(StandardCharsets.UTF_8));
                     seen.add(id);
@@ -121,6 +132,7 @@ public final class WorldGuardRegionOverlay implements AutoCloseable {
                 String id = it.next();
                 if (!seen.contains(id)) { var marker = markers.findAreaMarker(id); if (marker != null) marker.deleteMarker(); it.remove(); }
             }
+            names.finishRefresh();
             warned = false;
         } catch (RuntimeException failure) {
             if (!warned) { plugin.getLogger().warning("Could not refresh the native WorldGuard layer; retrying next interval"); warned = true; }
@@ -132,6 +144,7 @@ public final class WorldGuardRegionOverlay implements AutoCloseable {
     }
     @Override public void close() {
         if (task != null) task.cancel();
+        names.close();
         markers.deleteMarkerSet();
         previous.clear();
     }

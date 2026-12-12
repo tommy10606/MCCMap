@@ -70,12 +70,31 @@ offline. Restart/reload MCCMap after enabling previously absent dependencies.
 worldguard-regions:
   enabled: true
   refresh-interval-seconds: 10
+  # Failed offline player name lookups. Use boot-only to turn off scheduled retries.
+  name-retry-mode: scheduled
+  name-retry-time: "03:00"
+  name-retry-interval-hours: 24
 ```
 
 The native WorldGuard Regions layer is enabled by default when WorldGuard is
 available. It displays cuboid and polygonal physical regions for enabled map
 worlds, with their names, Y ranges, and priority. The global region has no finite
-outline and is omitted. Owners, members and region flags are not published.
+outline and is omitted. Popups include owners and members. MCCMap caches names for referenced players
+and reads last-known names from local player data on a background worker.
+Unknown players display as UUIDs until a name is available on a subsequent refresh.
+Online names take precedence. The first refresh after startup or plugin reload
+checks referenced names, and newly referenced UUIDs get an initial lookup.
+For existing installs, add the three name-retry settings above to the existing
+worldguard-regions section to override the defaults. Restart or reload to apply.
+
+- `scheduled` retries missing names on the first overlay refresh at or after
+  03:00 server local time by default. Use quoted 24-hour HH:mm and a positive
+  whole number of hours. For example, "04:15" with 12 hours runs at 04:15 and 16:15.
+  The interval follows local time, anchored to the configured time on January 1,
+  1970. A skipped time runs when clocks advance, and a repeated time runs once.
+- `boot-only` skips scheduled retries until the next startup or plugin reload.
+  Online names still update on the normal overlay refresh.
+
 Labels are treated as text and generated popup descriptions are HTML-escaped and
 sanitized. MCCMap reads region data on the server thread and does not change
 WorldGuard's regions or protection rules.

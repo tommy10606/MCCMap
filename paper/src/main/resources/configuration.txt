@@ -341,6 +341,10 @@ worldguard-regions:
   enabled: true
   fill-opacity: 0.06
   refresh-interval-seconds: 10
+  # Failed offline player name lookups. Use boot-only to turn off scheduled retries.
+  name-retry-mode: scheduled
+  name-retry-time: "03:00"
+  name-retry-interval-hours: 24
 
 # Optional TCP connection log: date/time with UTC offset and numeric peer IP:source-port only.
 # Logs are rotated in plugins/MCCMap/logs, never under the web directory.

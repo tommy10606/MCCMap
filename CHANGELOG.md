@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.5
+
+- Resolve offline WorldGuard owner and member names on a single background worker.
+  Reuse cached names across regions and prefer current online names.
+- Retry missing names at 03:00 server time daily by default. Administrators can
+  change the time and interval or select boot-only mode.
+
 ## 1.0.4
 
 - Add a confirmed `/mccmap maxrender` command for full renders across loaded worlds. Chat or another command from the requester cancels pending confirmation.

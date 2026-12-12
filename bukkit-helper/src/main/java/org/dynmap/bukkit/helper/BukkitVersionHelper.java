@@ -1,6 +1,17 @@
 // Modified for MCCMap: Paper-only support and a read-only website (2026).
 package org.dynmap.bukkit.helper;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.util.UUID;
+import java.util.function.Function;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.visitors.CollectFields;
+import net.minecraft.nbt.visitors.FieldSelector;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.NbtAccounter;
 import java.util.HashMap;
 import java.util.List;
 import org.bukkit.Bukkit;
@@ -26,6 +37,24 @@ import org.dynmap.utils.Polygon;
 public final class BukkitVersionHelper {
     public static BukkitVersionHelper helper;
     public static GenericChunkCache gencache;
+
+    /** Capture Paper's directory on the server thread. The returned reader uses only file I/O. */
+    public static Function<UUID, String> regionPlayerNameReader() {
+        var directory = MinecraftServer.getServer().getPlayerList().playerIo.getPlayerDir().toPath();
+        return id -> readRegionPlayerName(directory.resolve(id + ".dat"));
+    }
+
+    static String readRegionPlayerName(java.nio.file.Path path) {
+        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) return null;
+        try (var input = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
+            var fields = new CollectFields(new FieldSelector("bukkit", StringTag.TYPE, "lastKnownName"));
+            NbtIo.parseCompressed(input, fields, NbtAccounter.create(16L * 1024 * 1024));
+            if (!(fields.getResult() instanceof CompoundTag data)) return null;
+            return data.getCompound("bukkit").flatMap(tag -> tag.getString("lastKnownName")).orElse(null);
+        } catch (IOException | RuntimeException unavailable) {
+            return null;
+        }
+    }
 
     private Registry<Biome> biomes() {
         return MinecraftServer.getServer().registryAccess().lookupOrThrow(Registries.BIOME);

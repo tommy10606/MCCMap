@@ -52,7 +52,7 @@ staging tests and certificate backup instructions.
 ## Dependencies
 
 See `DEPENDENCIES.md` for the dependency audit, compatibility pins and runtime
-ownership. The current version is 1.0.4; changing the JAR refreshes
+ownership. The current version is 1.0.5; changing the JAR refreshes
 bundled assets through a build fingerprint without a version bump.
 
 ## Build
@@ -69,7 +69,7 @@ Windows:
 gradlew.bat :paper:shadowJar :paper:test :DynmapCore:test
 ```
 
-The installable file is `target/MCCMap-1.0.4-paper.jar`. Other module JARs are build
+The installable file is `target/MCCMap-1.0.5-paper.jar`. Other module JARs are build
 components, not standalone plugins. Gradle downloads the matching Paper development
 bundle; do not bundle or redistribute a Minecraft server JAR with this source.
 
@@ -151,7 +151,7 @@ console. There are no periodic checks, player notifications, update commands or
 automatic downloads/installations. Set `update-checker.enabled: false` to disable;
 `update-checker.include-prereleases` defaults to false. Drafts are always ignored.
 If the installed version is newer, the startup message shows the development version and the latest published version on GitHub.
-Use version tags such as `v1.0.4` on published releases; a tag alone is insufficient.
+Use version tags such as `v1.0.5` on published releases; a tag alone is insufficient.
 No published release means the update status is unknown, not a claim of being current.
 
 ## Full-render speed with players online
