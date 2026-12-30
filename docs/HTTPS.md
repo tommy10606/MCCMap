@@ -1,6 +1,8 @@
 # HTTPS for MCCMap
 
-The embedded server serves HTTP. Terminate HTTPS at a reverse proxy such as Caddy,
+For built-in TLS and automatic HTTP-01 or Cloudflare DNS-01 validation, see [Built-in HTTPS](../HTTPS.md).
+
+With built-in HTTPS disabled, the embedded server serves HTTP. You can terminate HTTPS at a reverse proxy such as Caddy,
 Nginx, HAProxy or Traefik. This keeps certificate renewal independent of Minecraft
 restarts. The map uses relative asset/update URLs and works behind a proxy without
 restoring accounts, PHP or web-to-server chat.
@@ -43,8 +45,8 @@ service. Manage renewal externally when supplying certificate files. Do not plac
 certificate keys in configuration downloads, marker folders or source archives.
 
 MCCMap's connection log records the TCP peer, which becomes the reverse proxy.
-Use the proxy's access log for original client IP addresses. MCCMap intentionally
-does not trust arbitrary forwarded-IP headers from public visitors.
+For optional visitor logging, IP bans and per-visitor request limits, configure
+[trusted reverse proxies](../WEB-OVERLAYS.md#trusted-reverse-proxies).
 
 References: https://caddyserver.com/docs/automatic-https and
 https://caddyserver.com/docs/caddyfile/directives/tls

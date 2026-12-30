@@ -320,7 +320,7 @@ DynMap.prototype = {
 
         if((mccmapversion != me.options.coreversion) && (mccmapversion.indexOf("-Dev") < 0)) { // Disable on dev builds
             me.alertbox
-                .text('Web files are not matched with plugin version: All files need to be same version (' + me.options.mccmapversion + ') - try refreshing browser cache (shift-reload)')
+                .text('The MCCMap web files and server plugin are different versions. Press Ctrl+Shift+R (Mac: Cmd+Shift+R) to reload.')
                 .show();
             return;
         }

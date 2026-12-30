@@ -31,4 +31,22 @@ class WorldGuardRegionOverlayTest {
         region.getOwners().addPlayer("second");assertNotEquals(before,WorldGuardRegionOverlay.shape("world",region));
         assertTrue(WorldGuardRegionOverlay.shape("world",region).owners().contains(id.toString()));
     }
+    @Test void namesPrecedeGroupsAndUnresolvedIdsInBothLists() {
+        var region = new ProtectedCuboidRegion("town", BlockVector3.ZERO, BlockVector3.at(10, 100, 10));
+        var missing = new java.util.UUID(0, 1);
+        var known = new java.util.UUID(0, 2);
+        var blank = new java.util.UUID(0, 3);
+        for (var domain : List.of(region.getOwners(), region.getMembers())) {
+            domain.addPlayer(missing);
+            domain.addPlayer(known);
+            domain.addPlayer(blank);
+            domain.addPlayer("alex");
+            domain.addGroup("builders");
+        }
+        var shape = WorldGuardRegionOverlay.shape("world", region,
+                id -> id.equals(known) ? "Zoe" : id.equals(blank) ? " " : null);
+        var expected = List.of("alex", "Zoe", "group: builders", missing.toString(), blank.toString());
+        assertEquals(expected, shape.owners());
+        assertEquals(expected, shape.members());
+    }
 }

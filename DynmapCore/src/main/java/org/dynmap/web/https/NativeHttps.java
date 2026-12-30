@@ -32,7 +32,7 @@ public final class NativeHttps implements AutoCloseable {
     public NativeHttps(HttpsSettings settings,Path data,Path web)throws Exception {this(settings,new TlsStore(data,web,settings),null);}
     NativeHttps(HttpsSettings settings,TlsStore store,CertificateIssuer testIssuer)throws Exception {this(settings,store,testIssuer,Clock.systemUTC());}
     NativeHttps(HttpsSettings settings,TlsStore store,CertificateIssuer testIssuer,Clock clock)throws Exception {
-        this.clock=clock;this.settings=settings;this.store=store;challenge=settings.letsEncrypt()?new Http01Server(settings):null;
+        this.clock=clock;this.settings=settings;this.store=store;challenge=settings.letsEncrypt()&&!settings.dns01()?new Http01Server(settings):null;
         issuer=testIssuer!=null?testIssuer:settings.letsEncrypt()?new AcmeCertificateIssuer(settings,store,challenge):null;
         ssl.setIncludeProtocols("TLSv1.3","TLSv1.2");ssl.setCertAlias("mccmap");ssl.setSniRequired(true);ssl.setKeyStorePassword(new String(store.password()));
         byte[] retry=store.read("retry-state",128);
@@ -65,15 +65,31 @@ public final class NativeHttps implements AutoCloseable {
     }
     void check() {
         synchronized(this){if(closed)return;}
+        String stage="loading cached certificate";
         try {
             try{var cached=store.load(settings.domain());if(cached!=null)apply(cached);}catch(Exception invalid){if(issuer==null)throw invalid;}
+            // Validate local prerequisites even when a previous retry delay is active.
+            // Local setup failures must not create ACME orders or extend CA retry state.
+            if(settings.dns01()) {
+                try {store.cloudflareToken(settings.cloudflare());}
+                catch(java.io.IOException invalid) {
+                    state=(activeCertificate==null?"waiting for certificate":"active, renewal blocked")+" (Cloudflare token file)";
+                    Log.warning("HTTPS DNS-01 token setup failed. "+CertificateFailure.describe(invalid)+
+                            ". Fix the file and restart or wait for the hourly check.");
+                    return;
+                }
+            }
+            stage="challenge listener or maintenance";
+            if(issuer!=null && clock.millis()>=retryAt)issuer.maintenance();
             boolean due=activeCertificate==null || !clock.instant().isBefore(TlsStore.renewAt(activeCertificate));
             // The HTTP listener redirects browsers between renewals too.
             if(challenge!=null && clock.millis()>=retryAt)ensureChallenge();
             if(issuer==null){if(activeCertificate==null)throw new java.io.IOException("External TLS certificate is missing");state="active (external PKCS12 certificate)";return;}
             if(!due){state="active; certificate expires "+activeCertificate.getNotAfter().toInstant();return;}
             if(clock.millis()<Math.max(retryAt,caNotBefore)){state="certificate retry scheduled for "+Instant.ofEpochMilli(Math.max(retryAt,caNotBefore));return;}
-            state="obtaining certificate";var material=issuer.issue();
+            state="obtaining certificate";stage=null;
+            var material=issuer.issue();
+            stage="installing certificate";
             synchronized(this) {
                 if(closed)return;
                 var installed=store.install(settings.domain(),material.key(),material.chain());
@@ -87,7 +103,8 @@ public final class NativeHttps implements AutoCloseable {
             if(failure instanceof AcmeRateLimitedException limited)caNotBefore=limited.getRetryAfter().orElse(Instant.ofEpochMilli(retryAt)).toEpochMilli();
             retryAt=Math.max(retryAt,caNotBefore);state="certificate work failed; next retry "+Instant.ofEpochMilli(retryAt);
             try{store.write("retry-state",(retryAt+" "+caNotBefore).getBytes(StandardCharsets.US_ASCII));}catch(Exception ignored){Log.warning("HTTPS retry schedule could not be saved; check private TLS storage permissions");}
-            Log.warning("HTTPS certificate work failed ("+failure.getClass().getSimpleName()+"). Check DNS, public TCP port 80, map port, server clock and private TLS files. Next retry: "+Instant.ofEpochMilli(retryAt)+". No public HTTP fallback.");
+            Log.warning("HTTPS certificate work failed during "+(stage==null?issuer.stage():stage)+". "+
+                    CertificateFailure.describe(failure)+". Next retry: "+Instant.ofEpochMilli(retryAt)+". No public HTTP fallback.");
         } finally {
             synchronized(this) {
                 if(!closed && activeCertificate!=null && !activeCertificate.getNotAfter().toInstant().isAfter(clock.instant()) && mapServer!=null && mapServer.isStarted())try{mapServer.stop();state="certificate expired; HTTPS listener stopped";Log.severe("HTTPS certificate expired; map listener stopped. Rendering remains enabled.");}catch(Exception ignored){Log.severe("HTTPS listener could not be stopped after certificate expiry");}
@@ -103,7 +120,7 @@ public final class NativeHttps implements AutoCloseable {
         if(mapServer!=null&&!mapServer.isStarted())startMap.run();
         state="active; certificate expires "+activeCertificate.getNotAfter().toInstant();
     }
-    public String describe(){return "HTTPS: "+state+"; "+settings.url();}
+    public String describe(){return "HTTPS: "+(settings.dns01()?"[Cloudflare DNS-01] ":"")+state+"; "+settings.url();}
     public String url(){return settings.url();}
     @Override public void close() {
         synchronized(this){if(closed)return;closed=true;state="stopped";}

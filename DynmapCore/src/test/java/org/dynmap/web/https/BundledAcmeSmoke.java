@@ -4,6 +4,8 @@ package org.dynmap.web.https;
 public final class BundledAcmeSmoke {
     public static void main(String[] args)throws Exception {
         String prefix="org.mccmap.internal.acme4j.";
+        Class.forName(prefix+"challenge.Dns01Challenge").getMethod("getDigest");
+        Class.forName("org.dynmap.web.https.CloudflareDns");
         var sessionClass=Class.forName(prefix+"Session");
         Object session=sessionClass.getConstructor(String.class).newInstance("https://acme-staging-v02.api.letsencrypt.org/directory");
         if(sessionClass.getMethod("provider").invoke(session)==null)throw new AssertionError("Missing relocated ACME provider");

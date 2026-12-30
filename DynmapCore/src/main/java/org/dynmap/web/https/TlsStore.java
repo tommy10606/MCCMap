@@ -17,7 +17,7 @@ final class TlsStore {
     TlsStore(Path data,Path web,HttpsSettings settings)throws Exception {
         Path base=data.toAbsolutePath().normalize().resolve("tls");
         for(Path p=base;p!=null;p=p.getParent())if(Files.isSymbolicLink(p))throw new IOException("Linked TLS directory");
-        if(canonical(base).startsWith(canonical(web)))throw new IOException("TLS files would be publicly served");
+        if(canonical(base).startsWith(canonical(web)) || canonical(web).startsWith(canonical(base)))throw new IOException("TLS files would be publicly served");
         directory(base);root=base.resolve(settings.scope());directory(root);
         byte[] secret=read("store-password",512);
         if(secret==null){secret=Base64.getUrlEncoder().withoutPadding().encode(random(32));write("store-password",secret);}
@@ -43,6 +43,44 @@ final class TlsStore {
         var entry=AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(acl.getOwner()).setPermissions(EnumSet.allOf(AclEntryPermission.class));
         if(directory)entry.setFlags(AclEntryFlag.FILE_INHERIT,AclEntryFlag.DIRECTORY_INHERIT);
         acl.setAcl(List.of(entry.build()));
+    }
+    // Only the default filename may be read from the plugin root. Never search
+    // the process working directory or treat another plugin data file as a token.
+    private Path tokenPath(HttpsSettings.Cloudflare config)throws IOException {
+        Path folder=root.getParent().resolve("cloudflare");
+        for(Path p=folder;p!=null;p=p.getParent())if(Files.isSymbolicLink(p))throw new IOException("Linked Cloudflare path");
+        directory(folder);
+        Path file=folder.resolve(config.tokenFile());
+        if(Files.notExists(file,LinkOption.NOFOLLOW_LINKS)) {
+            if("cloudflare-token.txt".equals(config.tokenFile())) {
+                Path legacy=root.getParent().getParent().resolve(config.tokenFile());
+                if(Files.exists(legacy,LinkOption.NOFOLLOW_LINKS))return legacy;
+            }
+            try {
+                if(Files.getFileAttributeView(folder,PosixFileAttributeView.class)!=null)
+                    Files.createFile(file,PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+                else Files.createFile(file);
+            } catch(FileAlreadyExistsException concurrent) {
+                // Another startup won the race. Validate it below without truncating it.
+            }
+        }
+        return file;
+    }
+
+    String cloudflareToken(HttpsSettings.Cloudflare config)throws IOException {
+        Path file=tokenPath(config);
+        if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))throw new IOException("Expected regular Cloudflare token file without links at "+file);
+        try{if(((Number)Files.getAttribute(file,"unix:nlink",LinkOption.NOFOLLOW_LINKS)).longValue()!=1)throw new IOException("Hard-linked Cloudflare token at "+file);}catch(UnsupportedOperationException ignored){}
+        privateMode(file,false);
+        try(var input=Files.newInputStream(file,LinkOption.NOFOLLOW_LINKS)){
+            byte[] bytes=input.readNBytes(1025);
+            if(bytes.length>1024)throw new IOException("Oversized Cloudflare token file at "+file);
+            String token=new String(bytes,java.nio.charset.StandardCharsets.UTF_8).strip();
+            if(token.startsWith("\uFEFF"))token=token.substring(1).strip();
+            if(token.isEmpty())throw new IOException("Empty Cloudflare token file. Paste the API token alone into "+file);
+            if(!token.matches("[A-Za-z0-9._~-]{20,512}"))throw new IOException("Invalid Cloudflare token format. Use only the API token on one line in "+file);
+            return token;
+        }
     }
     private Path safe(String name)throws IOException {
         if(!name.matches("[a-z0-9.-]{1,80}")||name.equals(".")||name.equals(".."))throw new IOException("Invalid TLS file name");

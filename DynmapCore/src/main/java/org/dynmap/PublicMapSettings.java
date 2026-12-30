@@ -4,6 +4,7 @@ import java.util.*;
 final class PublicMapSettings {
     static boolean migrate(ConfigurationNode config) {
         boolean changed=StaleTileRefreshSettings.migrate(config);
+        if (!config.containsKey("public-url")) { config.put("public-url", ""); changed = true; }
         for(String obsolete:List.of("cwebpPath","dwebpPath"))if(config.containsKey(obsolete)){config.entries.remove(obsolete);changed=true;}
         if(!config.containsKey("tile-storage-format")){config.put("tile-storage-format","webp-lossless");changed=true;}
         changed|=defaults(config,"storage-maintenance",Map.of("enabled",true,"convert-to-webp",true,"cleanup-disabled-views",config.getBoolean("storage-maintenance/cleanup-caves",true),"startup-delay-seconds",60,"players-online-duty-percent",5,"no-players-duty-percent",25,"scan-interval-hours",24));
@@ -15,9 +16,12 @@ final class PublicMapSettings {
             changed = true;
         }
         changed|=defaults(config,"legacy-tile-cleanup",Map.of("enabled",true,"startup-delay-seconds",60,"checks-per-batch",64));
+        changed|=defaults(config,"reverse-proxy",Map.of("enabled",false,"trusted-proxies",List.of("127.0.0.1","::1"),"client-ip-header","CF-Connecting-IP","requests-per-second",120));
         changed|=defaults(config,"https",Map.of("enabled",false,"domain","","public-port",0,"redirect-http",true));
         var https=config.getNode("https");
-        if(https!=null)changed|=defaults(https,"letsencrypt",Map.of("enabled",true,"agree-to-terms",false,"email","","staging",false,"challenge-bindaddress","0.0.0.0","challenge-port",8080));
+        if(https!=null)changed|=defaults(https,"letsencrypt",Map.of("enabled",true,"agree-to-terms",false,"email","","staging",false,"challenge-bindaddress","0.0.0.0","challenge-port",8080,"validation-method","http-01"));
+        var acme=https==null?null:https.getNode("letsencrypt");
+        if(acme!=null)changed|=defaults(acme,"cloudflare",Map.of("zone-id","","api-token-file","cloudflare-token.txt"));
         // One-time migration from this unreleased fork's former high-detail default.
         if(!config.containsKey("render-quality-settings-version")) {
             String profile=config.getString("render-quality","high");

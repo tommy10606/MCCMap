@@ -70,6 +70,10 @@ public final class WebConnectionLog extends AbstractLifeCycle implements Network
             return timestamp(instant, timezone) + " CONNECT " + remote + "\n";
         } catch (java.net.UnknownHostException impossible) { return null; }
     }
+    void visitor(InetAddress address) {
+        if (running && !queue.offer(timestamp(Instant.now(), timezone) + " VISITOR " + address.getHostAddress() + "\n"))
+            dropped.incrementAndGet();
+    }
     @Override public void opened(Socket socket) {
         if (!running) return;
         String record = format(Instant.now(), socket.getRemoteSocketAddress(), timezone);

@@ -126,7 +126,23 @@ public class DynmapCore implements DynmapCommonAPI {
     private final MaxRenderCommand maxRender = new MaxRenderCommand();
     private int fullrenderplayerlimit;  /* Number of online players that will cause fullrender processing to pause */
     private int updateplayerlimit;  /* Number of online players that will cause update processing to pause */
-    private String publicURL;	// If set, public HRL for accessing dynmap (declared by administrator)
+    private String publicURL = "";
+
+    static String configuredPublicUrl(ConfigurationNode config) {
+        String value = config.getString("public-url", "").strip();
+        if (value.isEmpty()) value = config.getString("publicURL", "").strip();
+        if (value.isEmpty()) return "";
+        try {
+            java.net.URI uri = new java.net.URI(value);
+            if (("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
+                    && uri.getHost() != null && uri.getRawUserInfo() == null
+                    && uri.getPort() != 0 && uri.getPort() <= 65535 && !value.contains("§")) return value;
+        } catch (java.net.URISyntaxException ignored) {
+            // Never log a potentially sensitive URL.
+        }
+        Log.warning("Invalid public URL for /mccmap url. Use a full HTTP or HTTPS address without credentials. Falling back to native HTTPS.");
+        return "";
+    }
     private String noPermissionMsg;
     private boolean manualFullPause;
     private boolean manualUpdatePause;
@@ -526,7 +542,7 @@ public class DynmapCore implements DynmapCommonAPI {
         if (migrate_chunks)
             Log.info("EXPERIMENTAL: chunk migration enabled");
 
-        publicURL = configuration.getString("publicURL", "");
+        publicURL = configuredPublicUrl(configuration);
 
         /* Send this message if the player does not have permission to use the command */
         noPermissionMsg = configuration.getString("noPermissionMsg", "You don't have permission to use this command!");
@@ -861,9 +877,10 @@ public class DynmapCore implements DynmapCommonAPI {
             var tls=org.dynmap.web.https.HttpsSettings.read(configuration,webport);
             if(tls!=null)nativeHttps=new org.dynmap.web.https.NativeHttps(tls,getDataFolder().toPath(),getFile(getWebPath()).toPath());
         } catch(Exception failure) {
-            invalidHttps=true;Log.severe("HTTPS configuration or private certificate storage is invalid; web map disabled. Check https settings and TLS file permissions. HTTP fallback is disabled.");
+            invalidHttps=true;Log.severe("HTTPS configuration or private certificate storage is invalid; web map disabled. HTTP fallback is disabled. "+org.dynmap.web.https.CertificateFailure.describe(failure));
         }
         NetworkTrafficServerConnector connector = nativeHttps==null ? new NetworkTrafficServerConnector(webServer) : nativeHttps.connector(webServer);
+        org.dynmap.web.WebConnectionLog visitorLog = null;
         if (configuration.getBoolean("webserver-connection-log/enabled", false)) {
             try {
                 java.nio.file.Path logFolder = getDataFolder().toPath().toAbsolutePath().normalize().resolve("logs");
@@ -877,6 +894,7 @@ public class DynmapCore implements DynmapCommonAPI {
                 connectionLog.start();
                 webServer.addBean(connectionLog, true);
                 connector.setNetworkTrafficListener(connectionLog);
+                visitorLog = connectionLog;
             } catch (Exception failure) {
                 Log.warning("Web connection logging disabled: could not safely initialize its private log files");
             }
@@ -910,6 +928,9 @@ public class DynmapCore implements DynmapCommonAPI {
             Log.verboseinfo("Web server is not permitting symbolic links");
 
         List<Filter> filters = new LinkedList<Filter>();
+
+        var proxy = org.dynmap.web.ReverseProxyFilter.read(configuration, visitorLog);
+        if (proxy != null) filters.add(proxy);
 
         /* Check for banned IPs */
         boolean checkbannedips = configuration.getBoolean("check-banned-ips", true);

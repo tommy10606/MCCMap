@@ -6,6 +6,7 @@ import com.sk89q.worldguard.WorldGuard;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import com.sk89q.worldguard.protection.regions.ProtectedCuboidRegion;
 import com.sk89q.worldguard.protection.regions.ProtectedPolygonalRegion;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
@@ -80,12 +81,17 @@ public final class WorldGuardRegionOverlay implements AutoCloseable {
             domain(region.getOwners(), names), domain(region.getMembers(), names));
     }
     private static List<String> domain(DefaultDomain domain, Function<UUID, String> names) {
-        var entries = new TreeSet<String>(domain.getPlayers());
-        domain.getGroups().forEach(group -> entries.add("group: " + group));
+        var players = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER.thenComparing(String::compareTo));
+        players.addAll(domain.getPlayers());
+        var unresolved = new TreeSet<String>();
         domain.getUniqueIds().forEach(uuid -> {
             String name = names.apply(uuid);
-            entries.add(name == null || name.isBlank() ? uuid.toString() : name);
+            if (name == null || name.isBlank()) unresolved.add(uuid.toString());
+            else players.add(name);
         });
+        var entries = new ArrayList<>(players);
+        for (String group : new TreeSet<>(domain.getGroups())) entries.add("group: " + group);
+        entries.addAll(unresolved);
         return List.copyOf(entries);
     }
     static String description(Shape shape) {

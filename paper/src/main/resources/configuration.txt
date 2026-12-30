@@ -346,9 +346,20 @@ worldguard-regions:
   name-retry-time: "03:00"
   name-retry-interval-hours: 24
 
+# Enable only when each listed proxy overwrites the header with a verified IP.
+# Exact addresses or CIDRs. See WEB-OVERLAYS.md for Nginx and Cloudflare.
+reverse-proxy:
+  enabled: false
+  trusted-proxies:
+    - "127.0.0.1"
+    - "::1"
+  client-ip-header: "CF-Connecting-IP"
+  # Per visitor, with a two-second burst. Set 0 to disable this limit.
+  requests-per-second: 120
+
 # Optional TCP connection log: date/time with UTC offset and numeric peer IP:source-port only.
 # Logs are rotated in plugins/MCCMap/logs, never under the web directory.
-# Behind a reverse proxy this records the proxy's address, not forwarded headers.
+# Reverse proxy mode adds numeric VISITOR entries to TCP peer records.
 webserver-connection-log:
   enabled: false
   # system = host/JVM timezone; or an IANA zone such as America/New_York, or UTC.
@@ -362,6 +373,11 @@ webserver-connection-log:
 
 # The TCP-port the webserver will listen on.
 webserver-port: 8123
+
+# Link advertised by /mccmap url. Example: "https://mc.megacitycraft.com/"
+# Leave blank to use legacy publicURL or the native HTTPS domain and public port.
+# This does not change listeners, certificates or redirects.
+public-url: ""
 
 # Built-in HTTPS is optional. See HTTPS.md before enabling.
 # The map uses webserver-port for TLS. Public TCP 80 must reach challenge-port
@@ -379,6 +395,14 @@ https:
     agree-to-terms: false
     email: ""
     staging: false
+    # http-01 uses the listener below. dns-01 uses Cloudflare without TCP 80.
+    validation-method: http-01
+    cloudflare:
+      zone-id: ""
+      # Created empty under plugins/MCCMap/tls/cloudflare/ when missing.
+      # Also reads an existing plugins/MCCMap/cloudflare-token.txt as a fallback.
+      # Never put the token itself here.
+      api-token-file: "cloudflare-token.txt"
     challenge-bindaddress: 0.0.0.0
     challenge-port: 8080
 
@@ -559,10 +583,6 @@ soft-ref-cache: true
 #enterexitUseTitle: true
 # Set true if new enter messages should supercede pending exit messages (vs being queued in order), default false
 #enterReplacesExits: true
-
-# Published public URL for MCCMap server (allows users to use 'mccmap url' command to get public URL usable to access server
-# If not set, 'mccmap url' will not return anything.  URL should be fully qualified (e.g. https://mc.westeroscraft.com/)
-#publicURL: http://my.greatserver.com/mccmap
 
 # Send this message if the player does not have permission to use the command
 noPermissionMsg: "You don't have permission to use this command!"

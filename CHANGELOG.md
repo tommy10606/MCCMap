@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.6
+
+- Preserve complete map links in player chat and support a public-url override for /mccmap url.
+
+- Find existing Cloudflare tokens in the MCCMap folder, create a private empty token file when missing and check it before ordering a certificate.
+- Report certificate failure stages, sanitized exception causes and Cloudflare error codes.
+
+- Clarify the MCCMap web version warning and include hard refresh shortcuts for Windows and Mac.
+
+- Add opt-in trusted reverse proxy support for visitor IP logs, Paper IP bans and per-visitor rate limits.
+- Add optional Cloudflare DNS-01 certificate validation and renewal without an inbound HTTP listener. HTTP-01 remains the default.
+
+- List usernames first in WorldGuard owner and member popups, followed by groups and unresolved UUIDs.
+- Update the Paper 26.3 API and development bundle to stable build 278.
+
 ## 1.0.5
 
 - Resolve offline WorldGuard owner and member names on a single background worker.

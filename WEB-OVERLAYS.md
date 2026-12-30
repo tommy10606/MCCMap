@@ -1,6 +1,6 @@
 # Web connection logging and native overlays
 
-Available in MCCMap 1.0.3.
+Trusted proxy support is available in MCCMap 1.0.6.
 
 ## Optional connection log
 
@@ -34,7 +34,7 @@ The file is plugins/MCCMap/logs/web-connections.log. Rotated files use
 web-connections.1.log, web-connections.2.log, and so on. retained-files is the
 number of backups in addition to the active file. File-size settings are clamped
 to 1–100 MiB through the normal configuration; backup counts are clamped to 1–20.
-Log records use only generated date/time stamps with a numeric UTC offset, a fixed event name, an IP constructed from
+CONNECT records use only generated date/time stamps with a numeric UTC offset, a fixed event name, an IP constructed from
 socket address bytes, and an integer port. No DNS lookup or remote hostname,
 request URL, header, cookie, user agent, forwarding header, or chat text is logged.
 This prevents request strings from adding log lines, terminal controls, HTML,
@@ -53,9 +53,64 @@ records may be dropped and an aggregate DROPPED count is written. Rotation bound
 normal retention. An I/O failure stops logging with a warning and does not stop
 the map. Logging failure is not silent proof that no connections occurred.
 
-The address is the actual TCP peer. Behind a reverse proxy, this will be the proxy
-address. X-Forwarded-For and similar headers are deliberately not trusted. HTTP
-keep-alive requests share one connection record. This is not a full request log.
+## Trusted reverse proxies
+
+By default MCCMap ignores all forwarded IP headers. When Nginx on the same
+host is the only proxy, add or edit this top-level section of
+`plugins/MCCMap/configuration.txt` and restart Paper.
+
+```yaml
+reverse-proxy:
+  enabled: true
+  trusted-proxies:
+    - "127.0.0.1"
+    - "::1"
+  client-ip-header: "CF-Connecting-IP"
+  requests-per-second: 120
+```
+
+Trust only the immediate peer that opens the TCP connection to MCCMap.
+Use exact IPv4 or IPv6 addresses or narrow CIDRs. An empty or invalid list
+disables proxy handling. Avoid trusting shared networks. Any process able
+to connect from a trusted address can supply a visitor IP. Restrict backend
+access to the proxy. For a local Nginx backend, use `webserver-bindaddress:
+127.0.0.1` if no other hosts need to reach MCCMap directly.
+
+### Cloudflare through Nginx
+
+Configure Nginx [real IP handling](https://nginx.org/en/docs/http/ngx_http_realip_module.html)
+to trust only [Cloudflare's current source networks](https://www.cloudflare.com/ips/)
+using `set_real_ip_from` for each network and `real_ip_header CF-Connecting-IP;`.
+Keep those networks updated. Inside the map's existing proxy location, overwrite
+the outgoing header with the verified address.
+
+```nginx
+proxy_set_header CF-Connecting-IP $remote_addr;
+```
+
+Do not relay a raw incoming header. Without the real IP configuration,
+Nginx sees the Cloudflare edge address. With direct clients and no Cloudflare,
+the same overwrite works with the normal Nginx peer address. If Cloudflare
+connects directly to MCCMap, trust its published ranges instead of loopback.
+For another proxy you may choose a different single-IP header, such as
+`X-Real-IP`, with the same overwrite rule.
+
+MCCMap accepts one numeric address per request. Missing headers, duplicate
+headers, comma-separated lists, ports, hostnames and invalid addresses fall
+back to the TCP peer. Paper IP bans apply when `check-banned-ips` is enabled.
+The visitor limit allows 120 requests/second with a burst of 240 by default
+in proxy mode. A rejected request returns HTTP 429 with a one-second retry
+hint. Set `requests-per-second` to 0 to disable this limit. The global
+`max-open-connections` limit remains a TCP connection cap.
+
+Enable `webserver-connection-log.enabled` separately to verify the result.
+CONNECT still identifies the actual TCP peer and source port. In proxy mode,
+VISITOR records show a numeric IP on a map request, at most once per minute
+per cached address. A single persistent proxy connection can serve multiple
+visitors. The plugin tracks up to 16,384 recently used addresses in memory.
+Check that VISITOR shows your public IP when opening the map through Nginx.
+If every visitor shares the proxy address, check the header overwrite and
+the trusted peer list before relying on bans or rate limits.
 
 ## Native WorldGuard layer
 
@@ -79,7 +134,7 @@ worldguard-regions:
 The native WorldGuard Regions layer is enabled by default when WorldGuard is
 available. It displays cuboid and polygonal physical regions for enabled map
 worlds, with their names, Y ranges, and priority. The global region has no finite
-outline and is omitted. Popups include owners and members. MCCMap caches names for referenced players
+outline and is omitted. Owners and members each list usernames alphabetically first, followed by groups and unresolved UUIDs. MCCMap caches names for referenced players
 and reads last-known names from local player data on a background worker.
 Unknown players display as UUIDs until a name is available on a subsequent refresh.
 Online names take precedence. The first refresh after startup or plugin reload

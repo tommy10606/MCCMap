@@ -29,7 +29,6 @@ public class BanIPFilter implements Filter {
         HttpServletResponse resp = (HttpServletResponse)response;
         String ipaddr = request.getRemoteAddr();
         if (isIpBanned(ipaddr)) {
-            Log.info("Rejected connection by banned IP address - " + ipaddr);
             resp.sendError(403);
         } else {
             chain.doFilter(request, response);
@@ -38,23 +37,25 @@ public class BanIPFilter implements Filter {
 
     private void loadBannedIPs() {
         banned_ips_notified.clear();
-        banned_ips = core.getIPBans();
+        banned_ips = new HashSet<>();
+        for (String banned : core.getIPBans()) {
+            var ip = ReverseProxyFilter.literal(banned);
+            banned_ips.add(ip == null ? banned : ip.getHostAddress());
+        }
     }
 
     /* Return true if address is banned */
-    public boolean isIpBanned(String ipaddr) {
+    public synchronized boolean isIpBanned(String ipaddr) {
         long t = System.currentTimeMillis();
         if((t < last_loaded) || ((t-last_loaded) > BANNED_RELOAD_INTERVAL)) {
             loadBannedIPs();
             last_loaded = t;
         }
-        if(banned_ips.contains(ipaddr)) {
-            if(!banned_ips_notified.contains(ipaddr)) {
-                banned_ips_notified.add(ipaddr);
-            }
-            return true;
-        }
-        return false;
+        var ip = ReverseProxyFilter.literal(ipaddr);
+        String key = ip == null ? ipaddr : ip.getHostAddress();
+        if (!banned_ips.contains(key)) return false;
+        if (banned_ips_notified.add(key)) Log.info("Rejected connection by banned IP address - " + key);
+        return true;
     }
 
     @Override

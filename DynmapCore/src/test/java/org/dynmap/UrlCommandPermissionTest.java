@@ -15,6 +15,20 @@ public class UrlCommandPermissionTest {
         Field url = DynmapCore.class.getDeclaredField("publicURL"); url.setAccessible(true); url.set(core, "https://map.example.test/");
     }
     private void run(DynmapCommandSender sender) { assertTrue(core.processCommand(sender, "mccmap", "mccmap", new String[]{"url"})); }
+    @Test public void overridePrecedesLegacyAndSupportsCustomPaths() {
+        ConfigurationNode config = new ConfigurationNode();
+        assertEquals("", DynmapCore.configuredPublicUrl(config));
+        config.put("publicURL", "https://legacy.example.test/");
+        PublicMapSettings.migrate(config);
+        assertEquals("", config.getString("public-url", "missing"));
+        config.put("public-url", " ");
+        assertEquals("https://legacy.example.test/", DynmapCore.configuredPublicUrl(config));
+        config.put("public-url", " https://mc.megacitycraft.com/maps/ ");
+        PublicMapSettings.migrate(config);
+        assertEquals("https://mc.megacitycraft.com/maps/", DynmapCore.configuredPublicUrl(config));
+        config.put("public-url", "https://user:password@example.test/");
+        assertEquals("", DynmapCore.configuredPublicUrl(config));
+    }
     @Test public void deniedPlayerCannotReadConfiguredUrl() {
         DynmapPlayer player = mock(DynmapPlayer.class); run(player);
         verify(player).hasPrivilege("url");

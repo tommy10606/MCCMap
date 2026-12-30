@@ -1,13 +1,13 @@
 # MCCMap dependencies — November 30, 2026
 
-MCCMap version **1.0.5**. Map storage is local-file-only. SQL/S3
+MCCMap version **1.0.6**. Map storage is local-file-only. SQL/S3
 implementations and PostgreSQL, AWS SDK, EventStream and Reactive Streams runtime
 libraries have been removed. No JDBC drivers or remote-storage clients are bundled.
 
 | Component | Version / ownership |
 | --- | --- |
 | Java | 25 |
-| Paper API / internals | 26.3 build 273; provided by Paper |
+| Paper API / internals | 26.3 build 278; provided by Paper |
 | Gradle | 9.9.0; wrapper distribution checksum pinned |
 | Shadow | 9.6.1 |
 | paperweight | 2.0.0-beta.24 |
@@ -37,7 +37,7 @@ Primary sources: https://repo.maven.apache.org/maven2/,
 https://jetty.org/security.html, https://github.com/OWASP/java-html-sanitizer/security,
 https://osv.dev/, https://docs.papermc.io/.
 
-On December 4, 2026, the official Paper downloads page listed 26.3 build 273.
+On December 29, 2026, the Paper downloads API listed 26.3 build 278.
 The Paper API and development bundle both target that build.
 https://papermc.io/downloads/paper
 
